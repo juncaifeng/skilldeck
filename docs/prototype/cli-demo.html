@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SkillDeck CLI — 终端运行演示</title>
+  <style>
+/* OD-LAYOUT-PRIMITIVES v1 — structure only: display, flex/grid, overflow, wrapping, ratio, geometry. */
+@layer od-layout {
+  [hidden]:not([hidden="until-found" i]) { display: none !important; }
+  dialog:not([open]) { display: none !important; }
+
+  :where(.od-stack,.od-row,.od-row-top,.od-cluster,.od-grid,.od-field,.od-stat,.od-cell,.od-tile) > :where(*) { min-width: 0; }
+
+  .od-stack   { display: flex; flex-direction: column; gap: var(--od-gap, 8px); }
+  .od-row     { display: flex; align-items: center; gap: var(--od-gap, 8px); }
+  .od-row-top { display: flex; align-items: flex-start; gap: var(--od-gap, 8px); }
+  .od-cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--od-gap, 8px); }
+  .od-fill    { flex: 1 1 0; min-width: 0; }
+  .od-fixed   { flex: none; }
+  .od-grid    { display: grid; gap: var(--od-gap, 12px); grid-template-columns: repeat(var(--od-cols, 3), minmax(0, 1fr)); }
+
+  .od-stat, .od-field, .od-cell { display: grid; gap: var(--od-gap, 2px); }
+  :where(.od-stat,.od-field,.od-cell) > :where(*) { display: block; }
+  .od-tile { display: grid; grid-template-rows: auto 1fr; }
+  :where(.od-tile) > :where(*) { display: block; }
+
+  .od-media { display: block; width: 100%; height: auto; aspect-ratio: var(--od-ratio, auto); }
+  .od-media-cover { object-fit: cover; }
+
+  .od-icon { display: inline-block; inline-size: var(--od-icon-size, 1em); block-size: var(--od-icon-size, 1em); flex: none; }
+
+  .od-truncate { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .od-clamp-2, .od-clamp-3 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .od-clamp-2 { -webkit-line-clamp: 2; }
+  .od-clamp-3 { -webkit-line-clamp: 3; }
+  .od-lines-2 { min-height: calc(2 * 1.4em); }
+  .od-nowrap  { white-space: nowrap; }
+  .od-keep    { word-break: keep-all; overflow-wrap: anywhere; }
+
+  .od-screen { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+  .od-scroll { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+
+  .od-rail { display: flex; gap: var(--od-gap, 8px); overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none;
+             padding-inline: var(--od-rail-pad, 16px); scroll-padding-inline: var(--od-rail-pad, 16px); }
+  .od-rail::-webkit-scrollbar { display: none; }
+  :where(.od-rail) > :where(*) { flex: none; scroll-snap-align: start; }
+  :where(.od-rail) > :where(:last-child) { margin-inline-end: var(--od-rail-pad, 16px); }
+
+  .od-spacer { flex: none; visibility: hidden; pointer-events: none; }
+  .od-touch  { min-width: 44px; min-height: 44px; }
+}
+:root [hidden]:where(:not([hidden="until-found" i])) { display: none; }
+/* /OD-LAYOUT-PRIMITIVES v1 */
+  </style>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="demo-body">
+  <header class="demo-topbar">
+    <div class="demo-top-left">
+      <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true" style="display:block;flex:none">
+        <rect x="2" y="2" width="28" height="28" rx="7" fill="#2DD4BF"/>
+        <path d="M9 11.5h14M9 16h10M9 20.5h14" stroke="#08201C" stroke-width="2.6" stroke-linecap="round"/>
+      </svg>
+      <h1 class="demo-title">SkillDeck CLI — 终端运行演示</h1>
+      <span class="demo-badge">独立演示页</span>
+      <span class="demo-note">仅演示命令在终端中的执行与回显，CLI 不再占用桌面软件 UI</span>
+    </div>
+    <div class="demo-top-actions">
+      <button type="button" class="demo-link-btn" data-action="stop-script" id="stop-script-btn" disabled>停止演示</button>
+      <button type="button" class="demo-link-btn is-primary" data-action="run-script" data-script="full" id="run-all-btn">▶ 一键演示完整流程</button>
+      <a class="demo-link-btn" href="index.html" style="text-decoration:none">返回桌面应用原型</a>
+    </div>
+  </header>
+
+  <main class="demo-main">
+    <section class="demo-presets" aria-label="演示脚本与快捷命令">
+      <div class="preset-row" style="margin-top:0">
+        <span class="preset-label">自动流程演示：</span>
+        <button type="button" class="preset-cmd" style="color:#5EEAD4" data-action="run-script" data-script="s1">① 接入 Git 仓库并同步索引</button>
+        <button type="button" class="preset-cmd" style="color:#5EEAD4" data-action="run-script" data-script="s2">② 检索 Skill 并生成调用对象</button>
+        <button type="button" class="preset-cmd" style="color:#5EEAD4" data-action="run-script" data-script="s3">③ 切换 MinIO / Local 存储后端</button>
+      </div>
+      <div class="preset-row">
+        <span class="preset-label">单条命令：</span>
+        <button type="button" class="preset-cmd" data-action="run-cmd" data-cmd="skills --help">skills --help</button>
+        <button type="button" class="preset-cmd" data-action="run-cmd" data-cmd="skills doctor">skills doctor</button>
+        <button type="button" class="preset-cmd" data-action="run-cmd" data-cmd="skills repo list">skills repo list</button>
+        <button type="button" class="preset-cmd" data-action="run-cmd" data-cmd="skills repo sync">skills repo sync</button>
+        <button type="button" class="preset-cmd" data-action="run-cmd" data-cmd="skills search pdf">skills search pdf</button>
+        <button type="button" class="preset-cmd" data-action="run-cmd" data-cmd="skills info pdf-extract">skills info pdf-extract</button>
+        <button type="button" class="preset-cmd" data-action="run-cmd" data-cmd="skills use pdf-extract">skills use pdf-extract</button>
+        <button type="button" class="preset-cmd" data-action="run-cmd" data-cmd="skills config get">skills config get</button>
+        <button type="button" class="preset-cmd" data-action="run-cmd" data-cmd="skills config set storage local">skills config set storage local</button>
+        <button type="button" class="preset-cmd" data-action="run-cmd" data-cmd="skills config set metadata localjson">skills config set metadata localjson</button>
+      </div>
+    </section>
+
+    <section class="demo-window" aria-label="模拟终端窗口">
+      <div class="demo-win-head">
+        <div class="od-row" style="--od-gap:12px">
+          <span class="term-dots" aria-hidden="true">
+            <i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i>
+          </span>
+          <span class="demo-win-title">dev@workstation: ~/skilldeck-workspace — zsh (模拟会话)</span>
+        </div>
+        <div class="demo-win-actions">
+          <button type="button" class="term-btn" data-action="clear-term">清空终端</button>
+          <button type="button" class="term-btn" data-action="copy-log">复制日志</button>
+          <button type="button" class="term-btn" data-action="download-log">下载 .log</button>
+        </div>
+      </div>
+      <div class="demo-body-scroll" id="term-scroll">
+        <div id="term-lines" role="log" aria-live="polite" aria-label="终端输出"></div>
+        <div class="demo-input-row">
+          <label for="term-input" class="demo-input-label">dev@mac skills %</label>
+          <input class="demo-input" id="term-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="输入命令后按 Enter，例如 skills search pdf（或输入 help）" aria-label="终端命令输入">
+        </div>
+      </div>
+    </section>
+
+    <div class="demo-hintbar">
+      <span>操作提示：点击上方命令即可运行；也可直接在终端输入命令 · Enter 执行 · ↑ / ↓ 翻阅历史 · Tab 自动补全 · Ctrl+C 中断正在播放的自动演示。</span>
+      <span class="mono" id="term-status" aria-live="polite">● 就绪 · 空闲</span>
+    </div>
+  </main>
+
+  <script src="cli-demo.js"></script>
+</body>
+</html>

@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SkillDeck — Skills 统一目录与管理端</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <style>
+/* OD-LAYOUT-PRIMITIVES v1 — structure only. */
+@layer od-layout {
+  [hidden]:not([hidden="until-found" i]) { display: none !important; }
+  dialog:not([open]) { display: none !important; }
+  :where(.od-stack,.od-row,.od-row-top,.od-cluster,.od-grid,.od-field,.od-stat,.od-cell,.od-tile) > :where(*) { min-width: 0; }
+  .od-stack   { display: flex; flex-direction: column; gap: var(--od-gap, 8px); }
+  .od-row     { display: flex; align-items: center; gap: var(--od-gap, 8px); }
+  .od-row-top { display: flex; align-items: flex-start; gap: var(--od-gap, 8px); }
+  .od-cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--od-gap, 8px); }
+  .od-fill    { flex: 1 1 0; min-width: 0; }
+  .od-fixed   { flex: none; }
+  .od-grid    { display: grid; gap: var(--od-gap, 12px); grid-template-columns: repeat(var(--od-cols, 3), minmax(0, 1fr)); }
+  .od-stat, .od-field, .od-cell { display: grid; gap: var(--od-gap, 2px); }
+  :where(.od-stat,.od-field,.od-cell) > :where(*) { display: block; }
+  .od-tile { display: grid; grid-template-rows: auto 1fr; }
+  :where(.od-tile) > :where(*) { display: block; }
+  .od-media { display: block; width: 100%; height: auto; aspect-ratio: var(--od-ratio, auto); }
+  .od-media-cover { object-fit: cover; }
+  .od-icon { display: inline-block; inline-size: var(--od-icon-size, 1em); block-size: var(--od-icon-size, 1em); flex: none; }
+  .od-truncate { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .od-clamp-2, .od-clamp-3 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .od-clamp-2 { -webkit-line-clamp: 2; }
+  .od-clamp-3 { -webkit-line-clamp: 3; }
+  .od-lines-2 { min-height: calc(2 * 1.4em); }
+  .od-nowrap  { white-space: nowrap; }
+  .od-keep    { word-break: keep-all; overflow-wrap: anywhere; }
+  .od-screen { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+  .od-scroll { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+  .od-rail { display: flex; gap: var(--od-gap, 8px); overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; padding-inline: var(--od-rail-pad, 16px); scroll-padding-inline: var(--od-rail-pad, 16px); }
+  .od-rail::-webkit-scrollbar { display: none; }
+  :where(.od-rail) > :where(*) { flex: none; scroll-snap-align: start; }
+  :where(.od-rail) > :where(:last-child) { margin-inline-end: var(--od-rail-pad, 16px); }
+  .od-spacer { flex: none; visibility: hidden; pointer-events: none; }
+  .od-touch  { min-width: 44px; min-height: 44px; }
+}
+:root [hidden]:where(:not([hidden="until-found" i])) { display: none; }
+  </style>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell od-screen" id="app-shell">
+    <header class="titlebar" id="titlebar">
+      <div class="titlebar-left od-row">
+        <button type="button" class="icon-btn menu-toggle" data-action="toggle-sidebar" aria-label="展开或收起侧边导航" aria-expanded="false" id="sidebar-toggle-btn"></button>
+        <button type="button" class="brand-btn od-row" data-action="go-browse" aria-label="SkillDeck 首页">
+          <svg class="brand-mark" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true">
+            <rect x="2" y="2" width="28" height="28" rx="7" fill="#2DD4BF"/>
+            <path d="M9 11.5h14M9 16h10M9 20.5h14" stroke="#08201C" stroke-width="2.6" stroke-linecap="round"/>
+            <circle cx="22" cy="16" r="2.2" fill="#08201C"/>
+          </svg>
+          <span class="brand-name">SkillDeck</span>
+        </button>
+        <span class="env-chip od-nowrap" id="titlebar-env-chip">加载中…</span>
+      </div>
+
+      <button type="button" class="titlebar-search" data-action="focus-global-search" aria-label="打开 Skills 搜索（Ctrl+K）">
+        <span class="ts-icon" id="titlebar-search-icon"></span>
+        <span class="ts-text">搜索 Skills、ID 或标签…</span>
+        <kbd class="kbd">Ctrl K</kbd>
+      </button>
+
+      <div class="titlebar-right od-row">
+        <button type="button" class="icon-btn" data-action="toggle-theme" id="theme-toggle-btn" aria-label="切换深浅色主题"></button>
+        <div class="win-controls od-row" role="group" aria-label="窗口控制" id="win-controls">
+          <button type="button" class="win-btn" data-action="win-minimize" aria-label="最小化窗口" title="最小化"><span class="win-min" aria-hidden="true"></span></button>
+          <button type="button" class="win-btn" data-action="win-maximize" aria-label="切换最大化或窗口化" id="win-max-btn" title="最大化 / 还原"></button>
+          <button type="button" class="win-btn win-close" data-action="win-close" aria-label="关闭窗口" title="退出 SkillDeck"><span class="win-x" aria-hidden="true"></span></button>
+        </div>
+      </div>
+    </header>
+
+    <div class="workspace-body od-row">
+      <div class="sidebar-backdrop" id="sidebar-backdrop" data-action="close-sidebar" hidden></div>
+      <aside class="sidebar od-scroll" id="sidebar" aria-label="主导航">
+        <div class="nav-group">
+          <div class="nav-section-label" id="nav-section-title">使用端 · 统一目录</div>
+          <nav class="od-stack" id="nav-consumer" style="--od-gap:2px" aria-label="使用端导航">
+            <button type="button" class="nav-item" data-nav="browse" aria-current="page">
+              <span class="nav-icon" data-icon="layers"></span>
+              <span class="nav-label">Skills 浏览</span>
+              <span class="nav-badge" id="nav-count-browse">0</span>
+            </button>
+          </nav>
+          <nav class="od-stack" id="nav-admin" style="--od-gap:2px" aria-label="管理端导航" hidden>
+            <button type="button" class="nav-item" data-nav="repos">
+              <span class="nav-icon" data-icon="git-branch"></span>
+              <span class="nav-label">仓库源管理</span>
+              <span class="nav-badge" id="nav-count-repos">0</span>
+            </button>
+            <button type="button" class="nav-item" data-nav="settings">
+              <span class="nav-icon" data-icon="settings"></span>
+              <span class="nav-label">存储与元数据</span>
+              <span class="dirty-dot" id="nav-settings-dirty" title="有未保存更改" hidden></span>
+            </button>
+          </nav>
+        </div>
+        <div class="sidebar-bottom od-stack" style="--od-gap:10px" id="sidebar-storage-card"></div>
+      </aside>
+
+      <main class="main-area od-scroll" id="main-area" tabindex="-1">
+        <section class="view" data-view="browse" id="view-browse" aria-label="Skills 浏览">
+          <div class="empty-state"><h2 class="empty-title">正在连接 SkillDeck 内核…</h2><p class="empty-desc">读取已发布统一目录与后端配置。</p></div>
+        </section>
+        <section class="view" data-view="repos" id="view-repos" aria-label="Skills 仓库管理" hidden></section>
+        <section class="view" data-view="settings" id="view-settings" aria-label="设置管理" hidden></section>
+      </main>
+    </div>
+
+    <footer class="statusbar od-row" aria-label="运行状态栏">
+      <div class="statusbar-left od-row" id="statusbar-left"></div>
+      <div class="statusbar-right od-row" id="statusbar-right"></div>
+    </footer>
+  </div>
+
+  <dialog class="drawer-dialog" id="skill-detail-dialog" aria-labelledby="drawer-skill-title">
+    <div id="skill-detail-content"></div>
+  </dialog>
+
+  <dialog class="modal-dialog" id="repo-dialog" aria-labelledby="repo-dialog-title">
+    <div class="modal-head od-row">
+      <div class="od-field od-fill">
+        <h2 class="modal-title" id="repo-dialog-title">添加 Git 仓库源</h2>
+        <span class="modal-sub">真实克隆远程仓库，扫描 SKILL.md 并写入候选索引</span>
+      </div>
+      <button type="button" class="icon-btn" data-action="close-dialog" data-dialog="repo-dialog" aria-label="关闭添加仓库弹窗"><span data-icon="x"></span></button>
+    </div>
+    <div class="modal-body od-stack" style="--od-gap:16px">
+      <div class="form-alert" id="repo-form-summary" role="alert" tabindex="-1" hidden></div>
+      <div class="field-block od-field" style="--od-gap:6px">
+        <label class="field-label" for="repo-url">Git 仓库地址 <span class="req">*</span></label>
+        <input class="input mono" id="repo-url" type="text" placeholder="https://github.com/org/skills.git" autocomplete="off" spellcheck="false" aria-describedby="hint-repo-url err-repo-url">
+        <span class="field-hint" id="hint-repo-url">支持 https://、ssh://、git@host:org/repo.git 或 file:// 本地仓库地址。</span>
+        <span class="field-error" id="err-repo-url" hidden></span>
+      </div>
+      <div class="form-grid-2 od-grid" style="--od-cols:2;--od-gap:16px">
+        <div class="field-block od-field" style="--od-gap:6px">
+          <label class="field-label" for="repo-branch">跟踪分支 <span class="req">*</span></label>
+          <input class="input mono" id="repo-branch" type="text" value="main" autocomplete="off" spellcheck="false" aria-describedby="err-repo-branch">
+          <span class="field-error" id="err-repo-branch" hidden></span>
+        </div>
+        <div class="field-block od-field" style="--od-gap:6px">
+          <label class="field-label" for="repo-alias">仓库别名</label>
+          <input class="input" id="repo-alias" type="text" placeholder="例如：团队共享库" maxlength="40" autocomplete="off">
+        </div>
+      </div>
+      <label class="check-row od-row" for="repo-autosync">
+        <input type="checkbox" id="repo-autosync" checked>
+        <span class="od-field" style="--od-gap:2px">
+          <span class="check-label">启动应用时自动同步该仓库</span>
+          <span class="field-hint">只拉取远程更新到管理端候选缓存，不影响你的本地项目，也不会自动发布。</span>
+        </span>
+      </label>
+    </div>
+    <div class="modal-foot od-row">
+      <span class="modal-foot-note">首次同步完成后仍需「发布统一目录」才对使用端可见</span>
+      <div class="od-row od-fixed" style="--od-gap:8px">
+        <button type="button" class="btn btn-secondary" data-action="close-dialog" data-dialog="repo-dialog" id="repo-cancel-btn">取消</button>
+        <button type="button" class="btn btn-primary" id="repo-submit-btn" data-action="submit-repo">添加并同步</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="modal-dialog modal-sm" id="confirm-dialog" aria-labelledby="confirm-title">
+    <div class="modal-head od-row">
+      <h2 class="modal-title od-fill" id="confirm-title">确认操作</h2>
+      <button type="button" class="icon-btn" data-action="close-dialog" data-dialog="confirm-dialog" aria-label="关闭确认弹窗"><span data-icon="x"></span></button>
+    </div>
+    <div class="modal-body"><div id="confirm-body" class="confirm-copy"></div></div>
+    <div class="modal-foot od-row" style="justify-content:flex-end">
+      <button type="button" class="btn btn-secondary" data-action="close-dialog" data-dialog="confirm-dialog" id="confirm-cancel-btn">取消</button>
+      <button type="button" class="btn btn-danger" id="confirm-ok-btn">确认</button>
+    </div>
+  </dialog>
+
+  <dialog class="modal-dialog modal-sm" id="folder-dialog" aria-labelledby="folder-dialog-title">
+    <div class="modal-head od-row">
+      <div class="od-field od-fill">
+        <h2 class="modal-title" id="folder-dialog-title">选择本地目录</h2>
+        <span class="modal-sub" id="folder-dialog-sub">选择预设路径或输入服务运行环境内的绝对路径</span>
+      </div>
+      <button type="button" class="icon-btn" data-action="close-dialog" data-dialog="folder-dialog" aria-label="关闭目录选择器"><span data-icon="x"></span></button>
+    </div>
+    <div class="modal-body od-stack" style="--od-gap:12px">
+      <div class="folder-list od-stack" style="--od-gap:6px" id="folder-presets"></div>
+      <div class="field-block od-field" style="--od-gap:6px">
+        <label class="field-label" for="folder-custom-input">绝对路径</label>
+        <input class="input mono" id="folder-custom-input" type="text" placeholder="D:\SkillDeck\storage 或 /data/objects" autocomplete="off" spellcheck="false">
+      </div>
+    </div>
+    <div class="modal-foot od-row" style="justify-content:flex-end">
+      <button type="button" class="btn btn-secondary" data-action="close-dialog" data-dialog="folder-dialog">取消</button>
+      <button type="button" class="btn btn-primary" id="folder-confirm-btn" data-action="confirm-folder">选择目录</button>
+    </div>
+  </dialog>
+
+  <dialog class="modal-dialog modal-sm" id="quit-dialog" aria-labelledby="quit-title">
+    <div class="modal-head od-row">
+      <h2 class="modal-title od-fill" id="quit-title">退出 SkillDeck？</h2>
+      <button type="button" class="icon-btn" data-action="close-dialog" data-dialog="quit-dialog" aria-label="取消退出"><span data-icon="x"></span></button>
+    </div>
+    <div class="modal-body">
+      <p class="confirm-copy">关闭窗口将退出桌面应用并停止本地服务。已保存的配置、已发布的统一目录与同步缓存都会保留在 ~/.skilldeck 中，未保存的表单草稿会丢失。</p>
+    </div>
+    <div class="modal-foot od-row" style="justify-content:flex-end">
+      <button type="button" class="btn btn-secondary" data-action="close-dialog" data-dialog="quit-dialog">取消</button>
+      <button type="button" class="btn btn-danger" data-action="confirm-quit">退出应用</button>
+    </div>
+  </dialog>
+
+  <dialog class="modal-dialog" id="config-preview-dialog" aria-labelledby="cfg-modal-title">
+    <div class="modal-head od-row">
+      <div class="od-field od-fill">
+        <h2 class="modal-title" id="cfg-modal-title">配置 JSON 预览</h2>
+        <span class="modal-sub" id="cfg-modal-sub">当前表单中的配置快照</span>
+      </div>
+      <button type="button" class="icon-btn" data-action="close-dialog" data-dialog="config-preview-dialog" aria-label="关闭配置预览"><span data-icon="x"></span></button>
+    </div>
+    <div class="modal-body od-stack" style="--od-gap:10px">
+      <label class="check-row od-row" for="cfg-show-secrets" style="--od-gap:8px">
+        <input type="checkbox" id="cfg-show-secrets">
+        <span class="check-label" style="font-size:13px">预览中显示真实密钥（默认用 ******** 脱敏）</span>
+      </label>
+      <div class="code-block">
+        <pre class="code-pre" id="config-modal-pre" style="max-height:48vh;overflow:auto;font-size:13px"></pre>
+      </div>
+    </div>
+    <div class="modal-foot od-row" style="justify-content:flex-end">
+      <button type="button" class="btn btn-secondary" data-action="close-dialog" data-dialog="config-preview-dialog">关闭</button>
+      <button type="button" class="btn btn-primary" data-action="copy-config-json">复制 JSON</button>
+    </div>
+  </dialog>
+
+  <dialog class="modal-dialog" id="cli-help-dialog" aria-labelledby="cli-help-title">
+    <div class="modal-head od-row">
+      <div class="od-field od-fill">
+        <h2 class="modal-title" id="cli-help-title">SkillDeck CLI（skills）</h2>
+        <span class="modal-sub" id="cli-help-sub">与桌面端共用同一 Rust 内核与 ~/.skilldeck 数据目录</span>
+      </div>
+      <button type="button" class="icon-btn" data-action="close-dialog" data-dialog="cli-help-dialog" aria-label="关闭 CLI 帮助"><span data-icon="x"></span></button>
+    </div>
+    <div class="modal-body od-stack" style="--od-gap:8px" id="cli-help-body"></div>
+    <div class="modal-foot od-row" style="justify-content:flex-end">
+      <button type="button" class="btn btn-primary" data-action="close-dialog" data-dialog="cli-help-dialog">完成</button>
+    </div>
+  </dialog>
+
+  <div class="toast-region od-stack" id="toast-region" aria-live="polite" aria-atomic="false"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

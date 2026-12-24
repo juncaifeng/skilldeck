@@ -1,0 +1,235 @@
+name: release-tag
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Existing vX.Y.Z tag to publish (defaults to current ref when empty)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+  packages: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: release-tag-${{ github.ref_name }}-${{ inputs.tag_name }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Resolve tag and verify version consistency
+        id: ver
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}"
+          if [ -z "$TAG" ]; then TAG="$GITHUB_REF_NAME"; fi
+          if [[ "$TAG" != v*.*.* ]]; then
+            echo "Tag must look like vX.Y.Z, got: $TAG" >&2
+            exit 1
+          fi
+          VER="${TAG#v}"
+          CARGO_VER=$(python3 -c "import re;print(re.search(r'(?m)^version\s*=\s*\"([^\"]+)\"', open('Cargo.toml').read()).group(1))")
+          TAURI_VER=$(python3 -c "import json;print(json.load(open('apps/desktop/tauri.conf.json'))['version'])")
+          echo "tag=$TAG cargo=$CARGO_VER tauri=$TAURI_VER"
+          if [ "$VER" != "$CARGO_VER" ] || [ "$VER" != "$TAURI_VER" ]; then
+            echo "Version mismatch: tag=$VER Cargo.toml=$CARGO_VER tauri.conf.json=$TAURI_VER" >&2
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: Test before packaging official release
+        run: cargo test --locked -p skilldeck-core -p skilldeck-server -p skilldeck-cli -- --test-threads=1
+
+  prepare-release:
+    needs: [verify]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+      - name: Ensure GitHub Release exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "SkillDeck $TAG" --generate-notes --target "$GITHUB_SHA" --verify-tag
+          fi
+
+  windows-release:
+    needs: [verify, prepare-release]
+    runs-on: windows-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Build release binaries (Tauri GUI + skills CLI)
+        shell: pwsh
+        env:
+          SKILLDECK_GIT_COMMIT: ${{ github.sha }}
+        run: |
+          $env:SKILLDECK_BUILD_DATE = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+          $env:SKILLDECK_BUILD_DATE | Out-File -Encoding ascii dist-build-date.txt
+          cargo build --release --locked -p skilldeck-cli -p skilldeck-desktop
+
+      - name: Package MSI, zip and smoke install
+        shell: pwsh
+        run: |
+          $tag = "${{ needs.verify.outputs.tag }}"
+          ./packaging/windows/package-msi.ps1 -Name "SkillDeck-$tag-windows-x64" -CliName "skilldeck-cli-$tag-windows-x64" -ProfileDir "target/release" -SmokeInstall
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/*.msi
+            dist/*.zip
+
+      - name: Upload assets to GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ needs.verify.outputs.tag }}"
+          Get-ChildItem dist -File | ForEach-Object {
+            gh release upload $tag $_.FullName --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed for $($_.Name)" }
+          }
+
+  linux-release:
+    needs: [verify, prepare-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Build Linux release binaries
+        env:
+          SKILLDECK_GIT_COMMIT: ${{ github.sha }}
+        run: |
+          export SKILLDECK_BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          cargo build --release --locked -p skilldeck-cli -p skilldeck-server
+
+      - name: Package Linux tarballs
+        run: bash .github/scripts/package-linux.sh "${{ needs.verify.outputs.tag }}"
+
+      - name: Generate SBOM from Cargo.lock / repository
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: spdx-json
+          output-file: dist/sbom.spdx.json
+          upload-artifact: false
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skilldeck-${{ needs.verify.outputs.tag }}-sbom
+          path: dist/sbom.spdx.json
+
+      - name: Upload Linux tarballs and SBOM to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          set -euo pipefail
+          for f in dist/*.tar.gz dist/*.tar.gz.sha256 dist/sbom.spdx.json; do
+            gh release upload "$TAG" "$f" --clobber
+          done
+
+  docker-release:
+    needs: [verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+      - name: Set build date
+        id: bdate
+        run: echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/skilldeck
+          flavor: |
+            latest=false
+          tags: |
+            type=semver,pattern={{version}},value=${{ needs.verify.outputs.tag }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ needs.verify.outputs.tag }}
+
+      - uses: docker/build-push-action@v6
+        id: build
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=docker-dev
+          cache-to: type=gha,scope=docker-dev,mode=max
+          build-args: |
+            GIT_COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ steps.bdate.outputs.date }}
+
+      - name: Attest container build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ghcr.io/${{ github.repository_owner }}/skilldeck
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - name: Pull published versioned image and run smoke tests
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: bash .github/scripts/docker-smoke.sh "ghcr.io/${{ github.repository_owner }}/skilldeck:${TAG#v}"
+
+      - name: Update latest tag to this verified release
+        if: startsWith(needs.verify.outputs.tag, 'v')
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/${{ github.repository_owner }}/skilldeck"
+          docker tag "$IMAGE:${TAG#v}" "$IMAGE:latest"
+          docker push "$IMAGE:latest"

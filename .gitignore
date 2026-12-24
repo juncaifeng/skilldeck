@@ -1,0 +1,17 @@
+/target/
+**/target/
+/dist/
+/dist-verify/
+**/gen/schemas/
+*.wixpdb
+.env
+.env.*
+!.env.example
+node_modules/
+.DS_Store
+Thumbs.db
+*.tmp
+__pycache__/
+*.pyc
+.idea/
+.vscode/

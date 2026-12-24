@@ -1,0 +1,230 @@
+[CmdletBinding()]
+param(
+    [string]$Name = "SkillDeck-0.1.0-windows-x64",
+    [string]$CliName = "skilldeck-cli-windows-x64",
+    [string]$ProfileDir = "target/release",
+    [switch]$SmokeInstall
+)
+
+$ErrorActionPreference = "Stop"
+
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
+Set-Location $repoRoot
+
+$cargoToml = Get-Content (Join-Path $repoRoot "Cargo.toml") -Raw
+if ($cargoToml -notmatch '(?m)^version\s*=\s*"([^"]+)"') { throw "cannot read workspace version from Cargo.toml" }
+$version = $Matches[1]
+$msiVersion = ($version -split '-')[0]
+
+$profilePath = if ([System.IO.Path]::IsPathRooted($ProfileDir)) { $ProfileDir } else { Join-Path $repoRoot $ProfileDir }
+$guiExe = Join-Path $profilePath "skilldeck.exe"
+$cliExe = Join-Path $profilePath "skills.exe"
+foreach ($f in @($guiExe, $cliExe, (Join-Path $repoRoot "README.md"), (Join-Path $repoRoot "LICENSE"))) {
+    if (-not (Test-Path -LiteralPath $f)) { throw "missing required file for packaging: $f" }
+}
+
+$distDir = Join-Path $repoRoot "dist"
+New-Item -ItemType Directory -Force -Path $distDir | Out-Null
+
+function Write-Sha256File([string]$FilePath) {
+    $hash = (Get-FileHash $FilePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $leaf = Split-Path $FilePath -Leaf
+    "$hash  $leaf" | Set-Content -LiteralPath "$FilePath.sha256" -Encoding ascii
+    Write-Host ("sha256 {0}: {1}" -f $leaf, $hash)
+}
+
+# 1. Portable full zip (GUI + CLI)
+$portableStage = Join-Path $distDir "_portable-stage"
+if (Test-Path -LiteralPath $portableStage) { Remove-Item -LiteralPath $portableStage -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $portableStage | Out-Null
+foreach ($src in @($guiExe, $cliExe, (Join-Path $repoRoot "README.md"), (Join-Path $repoRoot "LICENSE"))) {
+    Copy-Item -LiteralPath $src -Destination $portableStage
+}
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot "install-shortcuts.ps1") -Destination $portableStage
+$zipPath = Join-Path $distDir "$Name.zip"
+if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
+Compress-Archive -Path (Join-Path $portableStage "*") -DestinationPath $zipPath -CompressionLevel Optimal
+Write-Sha256File $zipPath
+Write-Host "Packaged portable zip: $zipPath"
+
+# 2. Standalone CLI zip
+$cliStage = Join-Path $distDir "_cli-stage"
+if (Test-Path -LiteralPath $cliStage) { Remove-Item -LiteralPath $cliStage -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $cliStage | Out-Null
+Copy-Item -LiteralPath $cliExe -Destination $cliStage
+Copy-Item -LiteralPath (Join-Path $repoRoot "README.md") -Destination $cliStage
+Copy-Item -LiteralPath (Join-Path $repoRoot "LICENSE") -Destination $cliStage
+$cliZipPath = Join-Path $distDir "$CliName.zip"
+if (Test-Path -LiteralPath $cliZipPath) { Remove-Item -LiteralPath $cliZipPath -Force }
+Compress-Archive -Path (Join-Path $cliStage "*") -DestinationPath $cliZipPath -CompressionLevel Optimal
+Write-Sha256File $cliZipPath
+Write-Host "Packaged CLI zip: $cliZipPath"
+
+# 3. MSI via WiX 3.x candle / light
+function Find-WixTool([string]$ToolName) {
+    $cmd = Get-Command "$ToolName.exe" -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $candidates = @(
+        "${env:ProgramFiles(x86)}\WiX Toolset v3.11\bin\$ToolName.exe",
+        "${env:ProgramFiles(x86)}\WiX Toolset v3.14\bin\$ToolName.exe",
+        "C:\Program Files (x86)\WiX Toolset v3.11\bin\$ToolName.exe",
+        "C:\Program Files (x86)\WiX Toolset v3.14\bin\$ToolName.exe"
+    )
+    foreach ($p in $candidates) { if ($p -and (Test-Path -LiteralPath $p)) { return $p } }
+    return $null
+}
+
+$candle = Find-WixTool "candle"
+if (-not $candle) {
+    Write-Host "WiX Toolset not found, installing via Chocolatey..."
+    choco install wixtoolset --version=3.11.2 -y --no-progress
+    if ($LASTEXITCODE -ne 0) { throw "choco install wixtoolset failed" }
+    $candle = Find-WixTool "candle"
+}
+if (-not $candle) { throw "candle.exe not found" }
+$light = Join-Path (Split-Path $candle -Parent) "light.exe"
+if (-not (Test-Path -LiteralPath $light)) { throw "light.exe not found next to candle.exe" }
+Write-Host "Using candle: $candle"
+
+$stage = Join-Path $distDir "_msi-stage"
+if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+New-Item -ItemType Directory -Force $stage | Out-Null
+Copy-Item -LiteralPath $guiExe -Destination $stage
+Copy-Item -LiteralPath $cliExe -Destination $stage
+Copy-Item -LiteralPath (Join-Path $repoRoot "README.md") -Destination $stage
+Copy-Item -LiteralPath (Join-Path $repoRoot "LICENSE") -Destination $stage
+$scriptPath = Join-Path $PSScriptRoot "install-shortcuts.ps1"
+Copy-Item -LiteralPath $scriptPath -Destination $stage
+
+$buildDir = Join-Path $distDir "_msi-build"
+if (Test-Path -LiteralPath $buildDir) { Remove-Item -LiteralPath $buildDir -Recurse -Force }
+New-Item -ItemType Directory -Force $buildDir | Out-Null
+
+$iconPath = Join-Path $repoRoot "apps\desktop\icons\icon.ico"
+$mainWxs = Join-Path $PSScriptRoot "skilldeck.wxs"
+$msiPath = Join-Path $distDir "$Name.msi"
+if (Test-Path -LiteralPath $msiPath) { Remove-Item -LiteralPath $msiPath -Force }
+
+& $candle -nologo -arch x64 `
+    "-dProductVersion=$msiVersion" `
+    "-dStageDir=$stage" `
+    "-dScriptPath=$(Join-Path $stage 'install-shortcuts.ps1')" `
+    "-dIconPath=$iconPath" `
+    -out "$buildDir\" `
+    $mainWxs
+if ($LASTEXITCODE -ne 0) { throw "candle failed with exit code $LASTEXITCODE" }
+
+& $light -nologo -ext WixUIExtension -pdbout (Join-Path $buildDir "$Name.wixpdb") -out $msiPath (Join-Path $buildDir "skilldeck.wixobj")
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $msiPath)) { throw "light failed with exit code $LASTEXITCODE" }
+
+Write-Sha256File $msiPath
+Write-Host "Packaged MSI: $msiPath"
+
+if ($SmokeInstall) {
+    $smokeDir = Join-Path $distDir "_msi-smoke-install"
+    $smokeHome = Join-Path $distDir "_msi-smoke-home"
+    if (Test-Path -LiteralPath $smokeDir) { Remove-Item -LiteralPath $smokeDir -Recurse -Force }
+    if (Test-Path -LiteralPath $smokeHome) { Remove-Item -LiteralPath $smokeHome -Recurse -Force }
+    $installLog = Join-Path $buildDir "msi-install.log"
+    $uninstallLog = Join-Path $buildDir "msi-uninstall.log"
+
+    Write-Host "Smoke: silent per-user MSI install..."
+    $p = Start-Process -FilePath "msiexec.exe" -ArgumentList @("/i", "`"$msiPath`"", "/qn", "/norestart", "INSTALLDIR=`"$smokeDir`"", "/L*v", "`"$installLog`"") -Wait -PassThru
+    if ($p.ExitCode -ne 0) {
+        Get-Content $installLog -Tail 100 | ForEach-Object { Write-Host $_ }
+        throw "MSI silent install failed with exit code $($p.ExitCode)"
+    }
+
+    try {
+        foreach ($rel in @("skilldeck.exe", "skills.exe", "install-shortcuts.ps1", "README.md", "LICENSE")) {
+            $fp = Join-Path $smokeDir $rel
+            if (-not (Test-Path -LiteralPath $fp)) { throw "MSI smoke: missing installed file $fp" }
+        }
+
+        $installedCli = Join-Path $smokeDir "skills.exe"
+        $installedGui = Join-Path $smokeDir "skilldeck.exe"
+
+        $verOut = (& $installedCli --version | Out-String).Trim()
+        Write-Host "MSI smoke CLI --version: $verOut"
+        if ($LASTEXITCODE -ne 0 -or $verOut -notmatch [regex]::Escape($version)) { throw "MSI smoke: CLI version mismatch: $verOut" }
+
+        $guiVer = (& $installedGui --version | Out-String).Trim()
+        Write-Host "MSI smoke GUI --version: $guiVer"
+        if ($guiVer -and $guiVer -notmatch [regex]::Escape($version)) { throw "MSI smoke: GUI version mismatch: $guiVer" }
+
+        $env:SKILLDECK_NO_SEED = "1"
+        $env:SKILLDECK_NO_AUTOSYNC = "1"
+        $docRaw = (& $installedCli --home $smokeHome doctor --json | Out-String)
+        $doc = $docRaw | ConvertFrom-Json
+        if (-not $doc.ok) { throw "MSI smoke: isolated CLI doctor failed: $docRaw" }
+        Write-Host "MSI smoke CLI doctor passed."
+
+        # Built-in GUI self-check (spawns embedded HTTP server, syncs real local git fixture, publishes and searches).
+        $smokeJsonPath = Join-Path $buildDir "gui-smoke.json"
+        $env:SKILLDECK_NO_SEED = "1"
+        $env:SKILLDECK_NO_AUTOSYNC = "1"
+        & $installedGui --smoke --smoke-out $smokeJsonPath
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $smokeJsonPath)) {
+            throw "MSI smoke: GUI --smoke failed with exit code $LASTEXITCODE"
+        }
+        $guiSmoke = Get-Content $smokeJsonPath -Raw | ConvertFrom-Json
+        Write-Host ("GUI smoke JSON: " + ($guiSmoke | ConvertTo-Json -Compress))
+        if (-not $guiSmoke.ok -or $guiSmoke.published_skills -lt 2) { throw "MSI smoke: GUI smoke assertions failed" }
+
+        $ws = New-Object -ComObject WScript.Shell
+        $desktopLnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'SkillDeck.lnk'
+        $startMenuLnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'SkillDeck.lnk'
+        foreach ($lnk in @($desktopLnk, $startMenuLnk)) {
+            if (-not (Test-Path -LiteralPath $lnk)) { throw "MSI smoke: shortcut missing: $lnk" }
+            $sc = $ws.CreateShortcut($lnk)
+            Write-Host "MSI smoke shortcut $lnk -> $($sc.TargetPath)"
+            if ($sc.TargetPath -ne $installedGui) { throw "MSI smoke: shortcut target mismatch: $($sc.TargetPath)" }
+            if (-not $sc.IconLocation) { throw "MSI smoke: shortcut missing icon location: $lnk" }
+        }
+
+        $hkcuPath = (Get-ItemProperty -Path 'HKCU:\Environment' -Name Path -ErrorAction Stop).Path
+        $pathEntries = $hkcuPath -split ';' | ForEach-Object { $_.Trim().TrimEnd('\') }
+        if ($pathEntries -notcontains $smokeDir.TrimEnd('\')) {
+            throw "MSI smoke: HKCU user PATH does not contain install dir. Current PATH: $hkcuPath"
+        }
+        Write-Host "MSI smoke HKCU user PATH contains install dir."
+
+        $guiProcs = Get-Process -Name "skilldeck" -ErrorAction SilentlyContinue
+        if ($guiProcs) { throw "MSI smoke: GUI process should not be running after --smoke self-check" }
+
+        # Also run standalone portable zip CLI --version to verify zip artifact integrity.
+        $zipExtractDir = Join-Path $buildDir "zip-verify"
+        Expand-Archive -Path $zipPath -DestinationPath $zipExtractDir -Force
+        $zipCliVer = (& (Join-Path $zipExtractDir "skills.exe") --version | Out-String).Trim()
+        if ($zipCliVer -notmatch [regex]::Escape($version)) { throw "MSI smoke: portable zip skills.exe --version failed: $zipCliVer" }
+        Write-Host "Portable zip verification passed: $zipCliVer"
+    } finally {
+        Write-Host "Smoke: silent uninstall MSI..."
+        $u = Start-Process -FilePath "msiexec.exe" -ArgumentList @("/x", "`"$msiPath`"", "/qn", "/norestart", "/L*v", "`"$uninstallLog`"") -Wait -PassThru
+        if ($u.ExitCode -ne 0) {
+            Get-Content $uninstallLog -Tail 100 | ForEach-Object { Write-Host $_ }
+            throw "MSI silent uninstall failed with exit code $($u.ExitCode)"
+        }
+    }
+
+    if (Test-Path -LiteralPath (Join-Path $smokeDir "skilldeck.exe")) { throw "MSI smoke: skilldeck.exe still present after uninstall" }
+    if (Test-Path -LiteralPath (Join-Path $smokeDir "skills.exe")) { throw "MSI smoke: skills.exe still present after uninstall" }
+
+    $ws = New-Object -ComObject WScript.Shell
+    foreach ($lnk in @((Join-Path ([Environment]::GetFolderPath('Desktop')) 'SkillDeck.lnk'), (Join-Path ([Environment]::GetFolderPath('Programs')) 'SkillDeck.lnk'))) {
+        if (Test-Path -LiteralPath $lnk) {
+            $t = $ws.CreateShortcut($lnk).TargetPath
+            if (-not $t -or $t -eq (Join-Path $smokeDir "skilldeck.exe")) {
+                throw "MSI smoke: shortcut still present after uninstall: $lnk"
+            }
+        }
+    }
+
+    Start-Sleep -Milliseconds 500
+    $hkcuAfter = (Get-ItemProperty -Path 'HKCU:\Environment' -Name Path -ErrorAction Stop).Path
+    if (($hkcuAfter -split ';' | ForEach-Object { $_.Trim().TrimEnd('\') }) -contains $smokeDir.TrimEnd('\')) {
+        throw "MSI smoke: HKCU PATH entry was not removed after uninstall: $hkcuAfter"
+    }
+
+    Write-Host "ALL MSI SMOKE CHECKS PASSED: silent install/uninstall, CLI version, CLI doctor, GUI smoke, personal Desktop & Start Menu shortcuts, HKCU PATH."
+}
