@@ -15,7 +15,6 @@ pub struct FileLockGuard {
 
 impl Drop for FileLockGuard {
     fn drop(&mut self) {
-        use fs2::FileExt;
         let _ = self.file.unlock();
     }
 }

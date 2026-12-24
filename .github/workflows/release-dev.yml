@@ -39,6 +39,7 @@ jobs:
     needs: [verify]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - name: Ensure rolling dev prerelease exists for current commit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

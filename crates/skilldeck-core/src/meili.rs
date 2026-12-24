@@ -262,12 +262,43 @@ impl MeiliClient {
             "filterableAttributes": ["group", "tags", "repoId"],
             "sortableAttributes": ["updated", "skill_id", "title"],
             "displayedAttributes": ["docId", "uid", "skill_id", "title", "version", "group", "tags", "repoId", "repoName"],
-            "embedders": {},
         });
+        // Only send "embedders" when vector is enabled: Meilisearch <= v1.12 rejects even an empty
+        // embedders object with feature_not_enabled unless vectorStore experimental feature is on.
         if vector_enabled {
             s["embedders"] = json!({ "default": meili_embedder_config(vector_cfg) });
         }
         s
+    }
+
+    pub async fn ensure_vector_store_experiment(&self) {
+        // Meilisearch <= v1.12 requires the vectorStore experimental flag; v1.13+ made vector search GA
+        // and removed vectorStore from /experimental-features. Try it, and fall back to GA settings.
+        let (st1, _) = self
+            .raw(
+                Method::PATCH,
+                "/experimental-features",
+                Some(json!({ "vectorStore": true })),
+            )
+            .await
+            .unwrap_or((StatusCode::INTERNAL_SERVER_ERROR, Value::Null));
+        if st1.is_success() {
+            return;
+        }
+        let (st2, _) = self
+            .raw(
+                Method::PATCH,
+                "/experimental-features/",
+                Some(json!({ "vectorStore": true })),
+            )
+            .await
+            .unwrap_or((StatusCode::INTERNAL_SERVER_ERROR, Value::Null));
+        if !st2.is_success() {
+            tracing::info!(
+                "experimental-features vectorStore toggle not accepted (HTTP {:?}), assuming GA vector support",
+                st2.as_u16()
+            );
+        }
     }
 
     pub async fn update_settings(

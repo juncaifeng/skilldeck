@@ -477,6 +477,9 @@ pub async fn publish_meili_atomic(
         .map_err(CoreError::metadata)?;
 
     let build_result = async {
+        if cfg.vector.enabled {
+            mc.ensure_vector_store_experiment().await;
+        }
         let settings = MeiliClient::default_settings(cfg.vector.enabled, &cfg.vector);
         mc.update_settings(&staging, settings, 600)
             .await
