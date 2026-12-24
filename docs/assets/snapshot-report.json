@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "initialCards": 6,
+  "filteredCards": 1,
+  "clipboard": "docker-compose-doctor",
+  "minioTest": "passed real HeadBucket + read/write probe",
+  "meiliTest": "passed real /health and /stats",
+  "pageErrors": 0,
+  "consoleErrors": 0
+}
