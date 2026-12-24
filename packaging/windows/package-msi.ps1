@@ -230,10 +230,18 @@ if ($SmokeInstall) {
         Write-Host "Portable zip verification passed: $zipCliVer"
     } finally {
         Write-Host "Smoke: silent uninstall MSI..."
-        $productCode = Find-SkillDeckProductCode
+        $productCode = $null
+        if (Test-Path -LiteralPath $installLog) {
+            $m = Select-String -Path $installLog -Pattern 'Product:\s*(\{[0-9A-Fa-f-]+\})' | Select-Object -First 1
+            if ($m -and $m.Matches.Count -gt 0) { $productCode = $m.Matches[0].Groups[1].Value }
+        }
+        if (-not $productCode) { $productCode = Find-SkillDeckProductCode }
         $targetArg = if ($productCode) { $productCode } else { $msiPath }
         Write-Host "Uninstall target: $targetArg"
-        $u = Start-Process -FilePath "msiexec.exe" -ArgumentList @("/x", "`"$targetArg`"", "/qn", "/norestart", "REMOVE=ALL", "/L*v", "`"$uninstallLog`"") -Wait -PassThru
+        $u = Start-Process -FilePath "msiexec.exe" -ArgumentList @("/x", "`"$targetArg`"", "/qn", "/norestart", "REMOVE=ALL", "INSTALLDIR=`"$smokeDir`"", "/L*v", "`"$uninstallLog`"") -Wait -PassThru
+        if (Test-Path -LiteralPath $uninstallLog) {
+            Select-String -Path $uninstallLog -Pattern 'Command Line:' | Select-Object -First 2 | ForEach-Object { Write-Host $_.Line }
+        }
         if ($u.ExitCode -ne 0) {
             Get-Content $uninstallLog -Tail 120 | ForEach-Object { Write-Host $_ }
             throw "MSI silent uninstall failed with exit code $($u.ExitCode)"
