@@ -266,7 +266,7 @@ def main():
         st, _, _ = http_call("GET", BASE + "/api/state")
         assert st == 401, f"expected 401 without token, got {st}"
         api("GET", "/api/health", expected=200)
-        st, html, _ = http_call("GET", BASE + "/admin")
+        st, _, html = http_call("GET", BASE + "/admin")
         assert st == 200 and b"SkillDeck" in html
 
         wait_state(lambda s: True, timeout=15, desc="server ready")
