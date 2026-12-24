@@ -77,7 +77,7 @@ jobs:
             -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
             pgsty/silo:RELEASE.2026-12-16T00-00-00Z server /data
           docker run -d --name skilldeck-it-meili -p 7700:7700 \
-            -e MEILI_ENV=production -e MEILI_MASTER_KEY=it-master-key -e MEILI_NO_ANALYTICS=true \
+            -e MEILI_ENV=production -e MEILI_MASTER_KEY=it-master-key-0123456789abcdef -e MEILI_NO_ANALYTICS=true \
             getmeili/meilisearch:v1.12
 
       - uses: dtolnay/rust-toolchain@stable

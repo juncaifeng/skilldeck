@@ -28,7 +28,7 @@ MINIO_URL = "http://127.0.0.1:9000"
 MINIO_AK = "minioadmin"
 MINIO_SK = "minioadmin"
 MEILI_URL = "http://127.0.0.1:7700"
-MEILI_KEY = "it-master-key"
+MEILI_KEY = "it-master-key-0123456789abcdef"
 MEILI_HEADERS = {"Authorization": "Bearer " + MEILI_KEY}
 
 BIN_DIR = Path(os.environ.get("TARGET_DIR", "target/release")).resolve()
