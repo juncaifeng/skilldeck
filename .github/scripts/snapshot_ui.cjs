@@ -161,7 +161,7 @@ function writeSkill(dir, rel, meta) {
       throw new Error('drawer markdown body did not contain expected SKILL.md content: ' + mdText.slice(0, 200));
     }
     await page.click('[data-action="drawer-content-tab"][data-tab="frontmatter"]');
-    await page.waitForFunction(() => document.querySelector('#skill-detail-content .code-pre').innerText.includes('name:'), null, { timeout: 10000 });
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('#skill-detail-content .code-pre')).some((el) => el.innerText.includes('name:')), null, { timeout: 10000 });
     await page.click('[data-action="drawer-content-tab"][data-tab="body"]');
     await page.screenshot({ path: path.join(OUT_DIR, 'ui-drawer.png') });
     await page.click('[data-dialog="skill-detail-dialog"][data-action="close-dialog"]');

@@ -56,6 +56,15 @@ jobs:
           TARGET_DIR: target/debug
         run: node .github/scripts/snapshot_ui.cjs
 
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: skilldeck-ui-snapshots
+          path: |
+            docs/assets/*.png
+            docs/assets/snapshot-report.json
+          if-no-files-found: ignore
+
       - name: Commit screenshots to docs/assets
         run: |
           set -euo pipefail
