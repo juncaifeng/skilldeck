@@ -30,7 +30,7 @@ jobs:
           docker rm -f skilldeck-snap-minio skilldeck-snap-meili >/dev/null 2>&1 || true
           docker run -d --name skilldeck-snap-minio -p 9000:9000 \
             -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
-            minio/minio:latest server /data
+            pgsty/silo:RELEASE.2026-12-16T00-00-00Z server /data
           docker run -d --name skilldeck-snap-meili -p 7700:7700 \
             -e MEILI_ENV=development -e MEILI_NO_ANALYTICS=true \
             getmeili/meilisearch:v1.12
@@ -40,9 +40,7 @@ jobs:
             fi
             sleep 1
           done
-          docker run --rm --network host \
-            -e MC_HOST_local=http://minioadmin:minioadmin@127.0.0.1:9000 \
-            minio/mc:latest mb --ignore-existing local/skilldeck-assets
+          python3 .github/scripts/s3_put_bucket.py skilldeck-assets http://127.0.0.1:9000
 
       - name: Build server and CLI on GitHub runner
         run: cargo build --locked -p skilldeck-server -p skilldeck-cli

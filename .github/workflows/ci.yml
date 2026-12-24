@@ -75,7 +75,7 @@ jobs:
           docker rm -f skilldeck-it-minio skilldeck-it-meili >/dev/null 2>&1 || true
           docker run -d --name skilldeck-it-minio -p 9000:9000 \
             -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
-            minio/minio:latest server /data
+            pgsty/silo:RELEASE.2026-12-16T00-00-00Z server /data
           docker run -d --name skilldeck-it-meili -p 7700:7700 \
             -e MEILI_ENV=development -e MEILI_NO_ANALYTICS=true \
             getmeili/meilisearch:v1.12

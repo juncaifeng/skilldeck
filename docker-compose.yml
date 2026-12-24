@@ -23,7 +23,7 @@ services:
       - "host.docker.internal:host-gateway"
 
   minio:
-    image: minio/minio:latest
+    image: pgsty/silo:RELEASE.2026-12-16T00-00-00Z
     container_name: skilldeck-minio
     profiles: ["full"]
     restart: unless-stopped
@@ -36,19 +36,6 @@ services:
       - "9001:9001"
     volumes:
       - minio-data:/data
-
-  minio-init:
-    image: minio/mc:latest
-    profiles: ["full"]
-    depends_on:
-      - minio
-    restart: "no"
-    entrypoint: >
-      /bin/sh -c "
-      sleep 5;
-      mc alias set local http://minio:9000 skilldeck_admin change_me_in_production;
-      mc mb --ignore-existing local/skilldeck-assets;
-      "
 
   meilisearch:
     image: getmeili/meilisearch:v1.12

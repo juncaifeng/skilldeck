@@ -38,3 +38,10 @@ jobs:
           git add -A
           git commit -m "chore: generate Cargo.lock and apply rustfmt on GitHub"
           git push origin HEAD:main
+
+      - name: Trigger CI explicitly (GITHUB_TOKEN push does not trigger push events)
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run ci.yml --repo ${{ github.repository }} --ref main || true

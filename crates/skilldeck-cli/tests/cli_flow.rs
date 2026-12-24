@@ -57,12 +57,12 @@ async fn cli_end_to_end_against_local_fixture() {
             .unwrap();
         assert!(st.success());
     }
-    let url = format!(
-        "file://{}",
-        repo.to_string_lossy()
-            .replace('\\', "/")
-            .trim_start_matches('/')
-    );
+    let path_s = repo.to_string_lossy().replace('\\', "/");
+    let url = if path_s.starts_with('/') {
+        format!("file://{}", path_s)
+    } else {
+        format!("file:///{}", path_s)
+    };
 
     let (c, vout, _) = run(&["--version"]).await;
     assert_eq!(c, 0);

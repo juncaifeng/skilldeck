@@ -76,7 +76,7 @@ jobs:
         run: |
           set -euo pipefail
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "SkillDeck $TAG" --generate-notes --target "$GITHUB_SHA" --verify-tag
+            gh release create "$TAG" --title "SkillDeck $TAG" --generate-notes --verify-tag
           fi
 
   windows-release:
@@ -98,7 +98,7 @@ jobs:
           SKILLDECK_GIT_COMMIT: ${{ github.sha }}
         run: |
           $env:SKILLDECK_BUILD_DATE = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-          $env:SKILLDECK_BUILD_DATE | Out-File -Encoding ascii dist-build-date.txt
+          $env:SKILLDECK_BUILD_DATE | Set-Content -NoNewline -Encoding ascii dist-build-date.txt
           cargo build --release --locked -p skilldeck-cli -p skilldeck-desktop
 
       - name: Package MSI, zip and smoke install

@@ -75,7 +75,7 @@ docker exec skilldeck skills search pdf
 [`docker-compose.yml`](docker-compose.yml) 提供两种用法：
 
 - `docker compose up -d`：单容器独立运行。
-- `docker compose --profile full up -d`：同时拉起 MinIO（含自动建桶 `skilldeck-assets`）和 Meilisearch（development 无鉴权模式，仅用于内网体验）。
+- `docker compose --profile full up -d`：同时拉起兼容 S3/MinIO 协议的对象存储服务（社区 Silo 镜像 `pgsty/silo`；因 MinIO 官方已下架 Docker Hub 社区版镜像，CI 与 compose 均使用可匿名拉取的兼容分叉镜像验证 MinIO S3 协议）和 Meilisearch（development 无鉴权模式，仅用于内网体验）。首次「发布统一目录」会自动创建配置的桶（需凭据具备建桶权限）。
 
 > GHCR 可见性说明：GitHub 新建 container package 默认是 **private**。若希望任何人免登录 `docker pull`，请在 <https://github.com/users/juncaifeng/packages/container/skilldeck/settings> 将 Visibility 改为 Public（或在仓库 Settings → Packages 关联仓库后调整权限）。本机 PAT 若只有 `repo`/`workflow` 而没有 `read:packages`，私有包在本地拉取会返回 401；CI 内已使用 `GITHUB_TOKEN` 回拉镜像完成运行验证。
 

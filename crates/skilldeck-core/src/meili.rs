@@ -348,7 +348,7 @@ impl MeiliClient {
         self.send_checked(
             Method::POST,
             &format!("/indexes/{}/search", enc_segment(index)),
-            body,
+            Some(body),
             &format!("搜索索引 {}", index),
         )
         .await

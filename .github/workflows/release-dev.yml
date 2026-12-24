@@ -68,7 +68,7 @@ jobs:
           SKILLDECK_GIT_COMMIT: ${{ github.sha }}
         run: |
           $env:SKILLDECK_BUILD_DATE = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-          $env:SKILLDECK_BUILD_DATE | Out-File -Encoding ascii dist-build-date.txt
+          $env:SKILLDECK_BUILD_DATE | Set-Content -NoNewline -Encoding ascii dist-build-date.txt
           cargo build --release --locked -p skilldeck-cli -p skilldeck-desktop
 
       - name: Package MSI, portable zip, CLI zip and smoke install

@@ -515,7 +515,7 @@ pub async fn publish_meili_atomic(
     if let Err(e) = mc.delete_index(&staging).await {
         warnings.push(format!(
             "旧索引副本 {} 清理未完成（不影响使用端）：{}",
-            staging, e.message
+            staging, e
         ));
     }
 

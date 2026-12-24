@@ -7,6 +7,7 @@ use chrono::{Local, Utc};
 use crate::config::write_atomic;
 use crate::error::{CoreError, Result};
 use crate::model::*;
+use crate::paths::Paths;
 
 pub struct FileLockGuard {
     file: std::fs::File,
