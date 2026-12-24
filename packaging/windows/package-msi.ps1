@@ -163,9 +163,9 @@ if ($SmokeInstall) {
         $smokeJsonPath = Join-Path $buildDir "gui-smoke.json"
         $env:SKILLDECK_NO_SEED = "1"
         $env:SKILLDECK_NO_AUTOSYNC = "1"
-        & $installedGui --smoke --smoke-out $smokeJsonPath
-        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $smokeJsonPath)) {
-            throw "MSI smoke: GUI --smoke failed with exit code $LASTEXITCODE"
+        $smokeProc = Start-Process -FilePath $installedGui -ArgumentList @("--smoke", "--smoke-out", "`"$smokeJsonPath`"") -Wait -PassThru
+        if ($smokeProc.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $smokeJsonPath)) {
+            throw "MSI smoke: GUI --smoke failed with exit code $($smokeProc.ExitCode)"
         }
         $guiSmoke = Get-Content $smokeJsonPath -Raw | ConvertFrom-Json
         Write-Host ("GUI smoke JSON: " + ($guiSmoke | ConvertTo-Json -Compress))

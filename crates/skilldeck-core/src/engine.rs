@@ -1337,4 +1337,3 @@ async fn test_storage_minio(cfg: &MinioConfig, http: &reqwest::Client) -> TestRe
     };
     test_storage(&sc, http).await
 }
-
