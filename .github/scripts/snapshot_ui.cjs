@@ -45,6 +45,10 @@ function writeSkill(dir, rel, meta) {
   fs.writeFileSync(path.join(path.dirname(full), 'scripts', 'run.py'), `print('${meta.id} helper')\n`, 'utf-8');
 }
 
+async function clearToasts(page) {
+  await page.evaluate(() => document.querySelectorAll('.toast').forEach((el) => el.remove()));
+}
+
 (async () => {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'skilldeck-snap-'));
@@ -133,6 +137,7 @@ function writeSkill(dir, rel, meta) {
     const initialCards = await page.locator('.skill-card').count();
     if (initialCards < 6) throw new Error(`expected >=6 cards, got ${initialCards}`);
 
+    await clearToasts(page);
     await page.screenshot({ path: path.join(OUT_DIR, 'ui.png') });
 
     // Search filter
@@ -163,6 +168,9 @@ function writeSkill(dir, rel, meta) {
     await page.click('[data-action="drawer-content-tab"][data-tab="frontmatter"]');
     await page.waitForFunction(() => Array.from(document.querySelectorAll('#skill-detail-content .code-pre')).some((el) => el.innerText.includes('name:')), null, { timeout: 10000 });
     await page.click('[data-action="drawer-content-tab"][data-tab="body"]');
+    await clearToasts(page);
+    await page.evaluate(() => { const el = document.querySelector('#skill-detail-content .markdown-preview'); if (el) el.scrollIntoView({ block: 'center', behavior: 'instant' }); });
+    await page.waitForTimeout(200);
     await page.screenshot({ path: path.join(OUT_DIR, 'ui-drawer.png') });
     await page.click('[data-dialog="skill-detail-dialog"][data-action="close-dialog"]');
     await page.waitForFunction(() => !document.getElementById('skill-detail-dialog').open);
@@ -172,6 +180,7 @@ function writeSkill(dir, rel, meta) {
     await page.waitForSelector('.repo-row', { timeout: 15000 });
     const repoText = await page.locator('.repo-row').first().innerText();
     if (!repoText.includes('已同步')) throw new Error('expected repo status 已同步, got: ' + repoText);
+    await clearToasts(page);
     await page.screenshot({ path: path.join(OUT_DIR, 'ui-admin.png') });
 
     await page.click('[data-action="open-repo-dialog"]');
@@ -204,7 +213,15 @@ function writeSkill(dir, rel, meta) {
     await page.setViewportSize({ width: 1440, height: 1080 });
     await page.evaluate(() => { document.getElementById('main-area').scrollTop = 0; });
     await page.waitForTimeout(400);
+    await clearToasts(page);
     await page.screenshot({ path: path.join(OUT_DIR, 'ui-settings.png') });
+    await page.evaluate(() => {
+      const sec = document.getElementById('sec-metadata');
+      if (sec) sec.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
+    await clearToasts(page);
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: path.join(OUT_DIR, 'ui-settings-meili.png') });
 
     if (pageErrors.length) {
       throw new Error('Uncaught browser page errors: ' + JSON.stringify(pageErrors));

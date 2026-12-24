@@ -1491,7 +1491,6 @@ body.demo-body {
   .demo-note { width: 100%; }
 }
 
-@media (prefers-reduced-motion: reduce) {
 /* ---------- Comfortable, low-clutter pass ---------- */
 .view { padding: 32px 40px 56px; }
 .page-head { margin-bottom: 28px; align-items: center; }
