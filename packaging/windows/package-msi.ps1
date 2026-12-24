@@ -120,6 +120,40 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $msiPath)) { throw "lig
 Write-Sha256File $msiPath
 Write-Host "Packaged MSI: $msiPath"
 
+function Find-SkillDeckProductCode {
+    $paths = @(
+        'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+        'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+        'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+    )
+    $items = Get-ItemProperty -Path $paths -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq 'SkillDeck' }
+    foreach ($it in $items) {
+        if ($it.PSChildName -match '^\{[0-9A-Fa-f-]+\}$') { return $it.PSChildName }
+        if ($it.UninstallString -match '\{[0-9A-Fa-f-]+\}') { return $Matches[0] }
+    }
+    return $null
+}
+
+function Assert-PostUninstallClean([string]$SmokeDir) {
+    if (Test-Path -LiteralPath (Join-Path $SmokeDir "skilldeck.exe")) { throw "MSI smoke: skilldeck.exe still present after uninstall" }
+    if (Test-Path -LiteralPath (Join-Path $SmokeDir "skills.exe")) { throw "MSI smoke: skills.exe still present after uninstall" }
+
+    $ws = New-Object -ComObject WScript.Shell
+    foreach ($lnk in @((Join-Path ([Environment]::GetFolderPath('Desktop')) 'SkillDeck.lnk'), (Join-Path ([Environment]::GetFolderPath('Programs')) 'SkillDeck.lnk'))) {
+        if (Test-Path -LiteralPath $lnk) {
+            $t = $ws.CreateShortcut($lnk).TargetPath
+            if (-not $t -or $t -eq (Join-Path $SmokeDir "skilldeck.exe")) {
+                throw "MSI smoke: shortcut still present after uninstall: $lnk"
+            }
+        }
+    }
+
+    $hkcuAfter = (Get-ItemProperty -Path 'HKCU:\Environment' -Name Path -ErrorAction Stop).Path
+    if (($hkcuAfter -split ';' | ForEach-Object { $_.Trim().TrimEnd('\') }) -contains $SmokeDir.TrimEnd('\')) {
+        throw "MSI smoke: HKCU PATH entry was not removed after uninstall: $hkcuAfter"
+    }
+}
+
 if ($SmokeInstall) {
     $smokeDir = Join-Path $distDir "_msi-smoke-install"
     $smokeHome = Join-Path $distDir "_msi-smoke-home"
@@ -159,10 +193,7 @@ if ($SmokeInstall) {
         if (-not $doc.ok) { throw "MSI smoke: isolated CLI doctor failed: $docRaw" }
         Write-Host "MSI smoke CLI doctor passed."
 
-        # Built-in GUI self-check (spawns embedded HTTP server, syncs real local git fixture, publishes and searches).
         $smokeJsonPath = Join-Path $buildDir "gui-smoke.json"
-        $env:SKILLDECK_NO_SEED = "1"
-        $env:SKILLDECK_NO_AUTOSYNC = "1"
         $smokeProc = Start-Process -FilePath $installedGui -ArgumentList @("--smoke", "--smoke-out", "`"$smokeJsonPath`"") -Wait -PassThru
         if ($smokeProc.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $smokeJsonPath)) {
             throw "MSI smoke: GUI --smoke failed with exit code $($smokeProc.ExitCode)"
@@ -192,22 +223,14 @@ if ($SmokeInstall) {
         $guiProcs = Get-Process -Name "skilldeck" -ErrorAction SilentlyContinue
         if ($guiProcs) { throw "MSI smoke: GUI process should not be running after --smoke self-check" }
 
-        # Also run standalone portable zip CLI --version to verify zip artifact integrity.
         $zipExtractDir = Join-Path $buildDir "zip-verify"
         Expand-Archive -Path $zipPath -DestinationPath $zipExtractDir -Force
         $zipCliVer = (& (Join-Path $zipExtractDir "skills.exe") --version | Out-String).Trim()
         if ($zipCliVer -notmatch [regex]::Escape($version)) { throw "MSI smoke: portable zip skills.exe --version failed: $zipCliVer" }
         Write-Host "Portable zip verification passed: $zipCliVer"
     } finally {
-        Write-Host "Smoke: silent uninstall MSI via exact ProductCode..."
-        $productCode = $null
-        $uninstKeys = Get-ChildItem -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue
-        foreach ($k in $uninstKeys) {
-            $props = Get-ItemProperty -Path $k.PSPath -ErrorAction SilentlyContinue
-            if ($props.DisplayName -eq 'SkillDeck' -and $k.PSChildName -match '^\{[0-9A-Fa-f-]+\}$') {
-                $productCode = $k.PSChildName
-            }
-        }
+        Write-Host "Smoke: silent uninstall MSI..."
+        $productCode = Find-SkillDeckProductCode
         $targetArg = if ($productCode) { $productCode } else { $msiPath }
         Write-Host "Uninstall target: $targetArg"
         $u = Start-Process -FilePath "msiexec.exe" -ArgumentList @("/x", "`"$targetArg`"", "/qn", "/norestart", "REMOVE=ALL", "/L*v", "`"$uninstallLog`"") -Wait -PassThru
@@ -215,37 +238,21 @@ if ($SmokeInstall) {
             Get-Content $uninstallLog -Tail 120 | ForEach-Object { Write-Host $_ }
             throw "MSI silent uninstall failed with exit code $($u.ExitCode)"
         }
-    } catch {
-        if (Test-Path -LiteralPath $installLog) {
-            Write-Host "----- msi-install.log tail (for diagnostics) -----"
-            Get-Content $installLog -Tail 60 | ForEach-Object { Write-Host $_ }
-        }
-        throw
     }
 
+    Start-Sleep -Milliseconds 500
     try {
-        if (Test-Path -LiteralPath (Join-Path $smokeDir "skilldeck.exe")) { throw "MSI smoke: skilldeck.exe still present after uninstall" }
-        if (Test-Path -LiteralPath (Join-Path $smokeDir "skills.exe")) { throw "MSI smoke: skills.exe still present after uninstall" }
-
-        $ws = New-Object -ComObject WScript.Shell
-        foreach ($lnk in @((Join-Path ([Environment]::GetFolderPath('Desktop')) 'SkillDeck.lnk'), (Join-Path ([Environment]::GetFolderPath('Programs')) 'SkillDeck.lnk'))) {
-            if (Test-Path -LiteralPath $lnk) {
-                $t = $ws.CreateShortcut($lnk).TargetPath
-                if (-not $t -or $t -eq (Join-Path $smokeDir "skilldeck.exe")) {
-                    throw "MSI smoke: shortcut still present after uninstall: $lnk"
-                }
-            }
-        }
-
-        Start-Sleep -Milliseconds 500
-        $hkcuAfter = (Get-ItemProperty -Path 'HKCU:\Environment' -Name Path -ErrorAction Stop).Path
-        if (($hkcuAfter -split ';' | ForEach-Object { $_.Trim().TrimEnd('\') }) -contains $smokeDir.TrimEnd('\')) {
-            throw "MSI smoke: HKCU PATH entry was not removed after uninstall: $hkcuAfter"
-        }
+        Assert-PostUninstallClean $smokeDir
     } catch {
-        Write-Host "----- post-uninstall assertion failed; msi-uninstall.log tail -----"
+        Write-Host "----- post-uninstall assertion failed -----"
+        Write-Host $_.Exception.Message
+        Write-Host "----- msi-uninstall.log relevant lines -----"
         if (Test-Path -LiteralPath $uninstallLog) {
-            Get-Content $uninstallLog -Tail 160 | ForEach-Object { Write-Host $_ }
+            $lines = Get-Content $uninstallLog
+            $interesting = $lines | Where-Object { $_ -match 'RemoveFiles|RemoveFolder|Return value|MainEngineThread|Product:|INSTALLDIR|error|Error' }
+            $interesting | Select-Object -Last 90 | ForEach-Object { Write-Host $_ }
+            Write-Host "----- msi-uninstall.log last 40 lines -----"
+            $lines | Select-Object -Last 40 | ForEach-Object { Write-Host $_ }
         }
         Write-Host "----- remaining files in smoke dir -----"
         if (Test-Path -LiteralPath $smokeDir) {
