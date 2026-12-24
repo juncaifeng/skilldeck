@@ -19,7 +19,8 @@ use skilldeck_server::{serve_tcp, NativeHooks, ServeOptions};
 #[command(
     name = "skills",
     about = "SkillDeck CLI — 与桌面端共用同一 Rust 内核，适合脚本、CI 与 Agent 调用",
-    disable_version_flag = true
+    disable_version_flag = true,
+    disable_help_subcommand = true
 )]
 pub struct Cli {
     /// SkillDeck 数据目录（默认 ~/.skilldeck 或 SKILLDECK_HOME）

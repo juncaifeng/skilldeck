@@ -247,6 +247,21 @@ def main():
             env=env, stdout=lf, stderr=subprocess.STDOUT,
         )
 
+        # Wait until server has bound its HTTP listener before running assertions.
+        ready_deadline = time.time() + 30
+        while True:
+            if proc.poll() is not None:
+                raise AssertionError(f"server process exited early with code {proc.returncode}: {logs.read_text(encoding='utf-8', errors='replace')[-2000:]}")
+            try:
+                st_h, obj_h, _ = http_call("GET", BASE + "/api/health", timeout=3)
+                if st_h == 200 and obj_h and obj_h.get("ok"):
+                    break
+            except Exception:
+                pass
+            if time.time() > ready_deadline:
+                raise AssertionError("server did not become ready within 30s")
+            time.sleep(0.3)
+
         # Server auth & health
         st, _, _ = http_call("GET", BASE + "/api/state")
         assert st == 401, f"expected 401 without token, got {st}"
