@@ -47,7 +47,7 @@ jobs:
 
       - name: Install Playwright Chromium on GitHub runner
         run: |
-          npm install --prefix /tmp/pw --no-save playwright@1.51.1
+          npm install --prefix /tmp/pw --no-save playwright@latest
           /tmp/pw/node_modules/.bin/playwright install --with-deps chromium
 
       - name: Capture real UI screenshots and run browser interaction checks
