@@ -21,8 +21,18 @@ impl Drop for FileLockGuard {
 
 fn lock_exclusive(path: &Path) -> Result<FileLockGuard> {
     use fs2::FileExt;
-    let file = OpenOptions::new().create(true).read(true).write(true).open(path)?;
-    file.lock_exclusive().map_err(|e| CoreError::new(500, "state_lock_error", format!("无法获取状态文件锁：{}", e)))?;
+    let file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(path)?;
+    file.lock_exclusive().map_err(|e| {
+        CoreError::new(
+            500,
+            "state_lock_error",
+            format!("无法获取状态文件锁：{}", e),
+        )
+    })?;
     Ok(FileLockGuard { file })
 }
 
@@ -37,7 +47,10 @@ impl StateStore {
         let guard = lock_exclusive(&store.paths.lock_file())?;
         if !store.paths.state_file().exists() {
             let st = PersistedState::fresh(config, seed_default_repo);
-            write_atomic(&store.paths.state_file(), serde_json::to_vec_pretty(&st)?.as_slice())?;
+            write_atomic(
+                &store.paths.state_file(),
+                serde_json::to_vec_pretty(&st)?.as_slice(),
+            )?;
         }
         drop(guard);
         store.recover_interrupted()?;
@@ -55,7 +68,8 @@ impl StateStore {
             if st.publish_job.running {
                 st.publish_job.running = false;
                 st.publish_job.stage = "上次发布已中断".to_string();
-                st.publish_job.last_error = "服务进程上次退出时发布尚未完成，使用端仍保持旧目录，请重新发布。".to_string();
+                st.publish_job.last_error =
+                    "服务进程上次退出时发布尚未完成，使用端仍保持旧目录，请重新发布。".to_string();
                 st.publish_job.finished_at = Some(Utc::now().to_rfc3339());
                 st.publish_dirty = true;
             }
@@ -75,7 +89,11 @@ impl StateStore {
         }
         let bytes = std::fs::read(&path)?;
         let st: PersistedState = serde_json::from_slice(&bytes).map_err(|e| {
-            CoreError::new(500, "state_corrupt", format!("state.json 解析失败（{}）：{}", path.display(), e))
+            CoreError::new(
+                500,
+                "state_corrupt",
+                format!("state.json 解析失败（{}）：{}", path.display(), e),
+            )
         })?;
         Ok(st)
     }
@@ -87,13 +105,19 @@ impl StateStore {
         let _guard = lock_exclusive(&self.paths.lock_file())?;
         let mut st = self.read_unlocked()?;
         let out = f(&mut st)?;
-        write_atomic(&self.paths.state_file(), serde_json::to_vec_pretty(&st)?.as_slice())?;
+        write_atomic(
+            &self.paths.state_file(),
+            serde_json::to_vec_pretty(&st)?.as_slice(),
+        )?;
         Ok(out)
     }
 
     pub fn save(&self, st: &PersistedState) -> Result<()> {
         let _guard = lock_exclusive(&self.paths.lock_file())?;
-        write_atomic(&self.paths.state_file(), serde_json::to_vec_pretty(st)?.as_slice())
+        write_atomic(
+            &self.paths.state_file(),
+            serde_json::to_vec_pretty(st)?.as_slice(),
+        )
     }
 }
 
@@ -120,7 +144,11 @@ pub fn candidate_skills(st: &PersistedState) -> Vec<Skill> {
 
 pub fn sort_skills(list: &mut [Skill], sort: &str) {
     match sort {
-        "name" => list.sort_by(|a, b| a.id.to_lowercase().cmp(&b.id.to_lowercase()).then(a.uid.cmp(&b.uid))),
+        "name" => list.sort_by(|a, b| {
+            a.id.to_lowercase()
+                .cmp(&b.id.to_lowercase())
+                .then(a.uid.cmp(&b.uid))
+        }),
         "version" => list.sort_by(|a, b| natural_cmp(&b.version, &a.version).then(a.id.cmp(&b.id))),
         _ => list.sort_by(|a, b| b.updated.cmp(&a.updated).then(a.id.cmp(&b.id))),
     }
@@ -145,7 +173,12 @@ fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 pub fn compute_publish_diff(st: &PersistedState) -> PublishDiff {
     let cands = candidate_skills(st);
     let cand_map: HashMap<&str, &Skill> = cands.iter().map(|s| (s.uid.as_str(), s)).collect();
-    let pub_map: HashMap<&str, &Skill> = st.published.skills.iter().map(|s| (s.uid.as_str(), s)).collect();
+    let pub_map: HashMap<&str, &Skill> = st
+        .published
+        .skills
+        .iter()
+        .map(|s| (s.uid.as_str(), s))
+        .collect();
 
     let mut added_ids = Vec::new();
     let mut removed_ids = Vec::new();
@@ -192,7 +225,8 @@ pub fn has_pending_publish(st: &PersistedState, cfg: &Config) -> bool {
         || diff.removed > 0
         || diff.changed > 0
         || (st.published.version_num == 0 && diff.candidate_count > 0)
-        || (st.published.version_num > 0 && st.published.config_fingerprint != cfg.backend_fingerprint())
+        || (st.published.version_num > 0
+            && st.published.config_fingerprint != cfg.backend_fingerprint())
 }
 
 pub fn backend_label(kind: &str) -> &'static str {
@@ -214,8 +248,17 @@ pub fn publish_risks(st: &PersistedState, cfg: &Config) -> Vec<RiskItem> {
             title: format!("将从使用端下线 {} 个 Skills", diff.removed),
             detail: format!(
                 "{}{}",
-                diff.removed_ids.iter().take(6).cloned().collect::<Vec<_>>().join(", "),
-                if diff.removed as usize > diff.removed_ids.iter().take(6).count() { " 等" } else { "" }
+                diff.removed_ids
+                    .iter()
+                    .take(6)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                if diff.removed as usize > diff.removed_ids.iter().take(6).count() {
+                    " 等"
+                } else {
+                    ""
+                }
             ),
         });
     }

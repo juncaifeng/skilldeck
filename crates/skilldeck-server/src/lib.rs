@@ -25,7 +25,8 @@ const APP_JS: &str = include_str!("../../../web/app.js");
 const FAVICON_SVG: &str = include_str!("../../../web/favicon.svg");
 
 pub type NativeWindowFn = Arc<dyn Fn(&str) -> std::result::Result<Value, String> + Send + Sync>;
-pub type NativeFolderFn = Arc<dyn Fn(Option<String>) -> std::result::Result<Option<String>, String> + Send + Sync>;
+pub type NativeFolderFn =
+    Arc<dyn Fn(Option<String>) -> std::result::Result<Option<String>, String> + Send + Sync>;
 pub type NativeOpenFn = Arc<dyn Fn(&str) -> std::result::Result<(), String> + Send + Sync>;
 
 #[derive(Clone, Default)]
@@ -60,7 +61,8 @@ impl From<CoreError> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let status = StatusCode::from_u16(self.0.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+        let status =
+            StatusCode::from_u16(self.0.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
         (status, Json(self.0.body())).into_response()
     }
 }
@@ -97,12 +99,18 @@ pub fn build_router(state: ServerState) -> Router {
         .route("/api/health", get(health_handler))
         .route("/api/bootstrap", get(bootstrap_handler))
         .route("/api/state", get(state_handler))
-        .route("/api/config", get(get_config_handler).put(put_config_handler))
+        .route(
+            "/api/config",
+            get(get_config_handler).put(put_config_handler),
+        )
         .route("/api/config/theme", post(theme_handler))
         .route("/api/config/set", post(config_set_handler))
         .route("/api/repos", get(repos_list_handler).post(repo_add_handler))
         .route("/api/repos/sync-all", post(repo_sync_all_handler))
-        .route("/api/repos/:id", patch(repo_patch_handler).delete(repo_delete_handler))
+        .route(
+            "/api/repos/:id",
+            patch(repo_patch_handler).delete(repo_delete_handler),
+        )
         .route("/api/repos/:id/sync", post(repo_sync_handler))
         .route("/api/publish", post(publish_handler))
         .route("/api/publish/preview", get(publish_preview_handler))
@@ -131,7 +139,10 @@ async fn css_handler() -> impl IntoResponse {
 }
 
 async fn js_handler() -> impl IntoResponse {
-    ([(CONTENT_TYPE, "application/javascript; charset=utf-8")], APP_JS)
+    (
+        [(CONTENT_TYPE, "application/javascript; charset=utf-8")],
+        APP_JS,
+    )
 }
 
 async fn favicon_handler() -> impl IntoResponse {
@@ -151,16 +162,15 @@ fn constant_time_eq(a: &str, b: &str) -> bool {
     diff == 0
 }
 
-async fn security_mw(
-    State(st): State<ServerState>,
-    req: Request<Body>,
-    next: Next,
-) -> Response {
+async fn security_mw(State(st): State<ServerState>, req: Request<Body>, next: Next) -> Response {
     let path = req.uri().path().to_string();
     let method = req.method().clone();
 
     // CSRF / DNS-rebinding protection: reject cross-origin state-changing requests from browsers.
-    if matches!(method, Method::POST | Method::PUT | Method::PATCH | Method::DELETE) {
+    if matches!(
+        method,
+        Method::POST | Method::PUT | Method::PATCH | Method::DELETE
+    ) {
         let sec_fetch_cross_site = req
             .headers()
             .get("sec-fetch-site")
@@ -175,7 +185,11 @@ async fn security_mw(
                 .into_response();
         }
         if let Some(origin) = req.headers().get("origin").and_then(|v| v.to_str().ok()) {
-            let host_hdr = req.headers().get(HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
+            let host_hdr = req
+                .headers()
+                .get(HOST)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("");
             let ok_origin = match url::Url::parse(origin) {
                 Ok(u) => {
                     let o_host = match u.port() {
@@ -199,14 +213,21 @@ async fn security_mw(
     let needs_auth = path.starts_with("/api/") && path != "/api/health";
     if needs_auth {
         if let Some(expected) = st.auth_token.as_deref().filter(|t| !t.is_empty()) {
-            let header_tok = req.headers().get("x-skilldeck-token").and_then(|v| v.to_str().ok());
+            let header_tok = req
+                .headers()
+                .get("x-skilldeck-token")
+                .and_then(|v| v.to_str().ok());
             let bearer_tok = req
                 .headers()
                 .get(AUTHORIZATION)
                 .and_then(|v| v.to_str().ok())
                 .and_then(|s| s.strip_prefix("Bearer "));
-            let ok = header_tok.map(|t| constant_time_eq(t, expected)).unwrap_or(false)
-                || bearer_tok.map(|t| constant_time_eq(t, expected)).unwrap_or(false);
+            let ok = header_tok
+                .map(|t| constant_time_eq(t, expected))
+                .unwrap_or(false)
+                || bearer_tok
+                    .map(|t| constant_time_eq(t, expected))
+                    .unwrap_or(false);
             if !ok {
                 return (
                     StatusCode::UNAUTHORIZED,
@@ -223,7 +244,10 @@ async fn security_mw(
 
     let mut resp = next.run(req).await;
     let headers = resp.headers_mut();
-    headers.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    headers.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
     headers.insert("x-frame-options", HeaderValue::from_static("DENY"));
     headers.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
     headers.insert(
@@ -268,10 +292,17 @@ fn chrono_now() -> String {
 async fn bootstrap_handler(State(st): State<ServerState>) -> ApiResult {
     let snap = st.engine.snapshot().map_err(ApiError::from)?;
     let cfg = st.engine.get_config().map_err(ApiError::from)?;
-    let mut v = serde_json::to_value(snap).map_err(CoreError::from).map_err(ApiError::from)?;
+    let mut v = serde_json::to_value(snap)
+        .map_err(CoreError::from)
+        .map_err(ApiError::from)?;
     if let Some(map) = v.as_object_mut() {
         map.insert("ok".to_string(), Value::Bool(true));
-        map.insert("savedConfig".to_string(), serde_json::to_value(cfg).map_err(CoreError::from).map_err(ApiError::from)?);
+        map.insert(
+            "savedConfig".to_string(),
+            serde_json::to_value(cfg)
+                .map_err(CoreError::from)
+                .map_err(ApiError::from)?,
+        );
         map.insert("build".to_string(), build_info());
         map.insert(
             "capabilities".to_string(),
@@ -295,7 +326,12 @@ async fn get_config_handler(State(st): State<ServerState>) -> ApiResult {
     let cfg = st.engine.get_config().map_err(ApiError::from)?;
     ok_obj({
         let mut m = Map::new();
-        m.insert("savedConfig".into(), serde_json::to_value(cfg).map_err(CoreError::from).map_err(ApiError::from)?);
+        m.insert(
+            "savedConfig".into(),
+            serde_json::to_value(cfg)
+                .map_err(CoreError::from)
+                .map_err(ApiError::from)?,
+        );
         m
     })
 }
@@ -304,7 +340,12 @@ async fn put_config_handler(State(st): State<ServerState>, Json(cfg): Json<Confi
     let saved = st.engine.save_config(cfg).map_err(ApiError::from)?;
     ok_obj({
         let mut m = Map::new();
-        m.insert("savedConfig".into(), serde_json::to_value(saved).map_err(CoreError::from).map_err(ApiError::from)?);
+        m.insert(
+            "savedConfig".into(),
+            serde_json::to_value(saved)
+                .map_err(CoreError::from)
+                .map_err(ApiError::from)?,
+        );
         m
     })
 }
@@ -331,11 +372,22 @@ struct ConfigSetBody {
     value: String,
 }
 
-async fn config_set_handler(State(st): State<ServerState>, Json(body): Json<ConfigSetBody>) -> ApiResult {
-    let cfg = st.engine.set_config_value(&body.key, &body.value).map_err(ApiError::from)?;
+async fn config_set_handler(
+    State(st): State<ServerState>,
+    Json(body): Json<ConfigSetBody>,
+) -> ApiResult {
+    let cfg = st
+        .engine
+        .set_config_value(&body.key, &body.value)
+        .map_err(ApiError::from)?;
     ok_obj({
         let mut m = Map::new();
-        m.insert("savedConfig".into(), serde_json::to_value(cfg).map_err(CoreError::from).map_err(ApiError::from)?);
+        m.insert(
+            "savedConfig".into(),
+            serde_json::to_value(cfg)
+                .map_err(CoreError::from)
+                .map_err(ApiError::from)?,
+        );
         m
     })
 }
@@ -349,10 +401,18 @@ async fn repo_add_handler(
     State(st): State<ServerState>,
     Json(req): Json<AddRepoRequest>,
 ) -> ApiResult {
-    let repo = st.engine.add_repo(req, true).await.map_err(ApiError::from)?;
+    let repo = st
+        .engine
+        .add_repo(req, true)
+        .await
+        .map_err(ApiError::from)?;
     Ok((
         StatusCode::ACCEPTED,
-        Json(json_value_ok(serde_json::to_value(json!({"repo": repo})).map_err(CoreError::from).map_err(ApiError::from)?)),
+        Json(json_value_ok(
+            serde_json::to_value(json!({"repo": repo}))
+                .map_err(CoreError::from)
+                .map_err(ApiError::from)?,
+        )),
     )
         .into_response())
 }
@@ -362,7 +422,11 @@ async fn repo_patch_handler(
     Path(id): Path<String>,
     Json(req): Json<UpdateRepoRequest>,
 ) -> ApiResult {
-    let repo = st.engine.update_repo(&id, req).await.map_err(ApiError::from)?;
+    let repo = st
+        .engine
+        .update_repo(&id, req)
+        .await
+        .map_err(ApiError::from)?;
     ok_json(&json!({"repo": repo}))
 }
 
@@ -387,10 +451,24 @@ async fn publish_handler(
 ) -> ApiResult {
     let req = match body {
         Ok(Json(r)) => r,
-        Err(_) => PublishRequest { confirm_risks: false },
+        Err(_) => PublishRequest {
+            confirm_risks: false,
+        },
     };
-    let job = st.engine.start_publish(req.confirm_risks).await.map_err(ApiError::from)?;
-    Ok((StatusCode::ACCEPTED, Json(json_value_ok(serde_json::to_value(job).map_err(CoreError::from).map_err(ApiError::from)?))).into_response())
+    let job = st
+        .engine
+        .start_publish(req.confirm_risks)
+        .await
+        .map_err(ApiError::from)?;
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json_value_ok(
+            serde_json::to_value(job)
+                .map_err(CoreError::from)
+                .map_err(ApiError::from)?,
+        )),
+    )
+        .into_response())
 }
 
 async fn publish_preview_handler(State(st): State<ServerState>) -> ApiResult {
@@ -402,7 +480,11 @@ async fn skills_query_handler(
     State(st): State<ServerState>,
     Query(q): Query<SkillQuery>,
 ) -> ApiResult {
-    let res = st.engine.search_published(&q).await.map_err(ApiError::from)?;
+    let res = st
+        .engine
+        .search_published(&q)
+        .await
+        .map_err(ApiError::from)?;
     ok_json(&res)
 }
 
@@ -433,8 +515,17 @@ async fn test_storage_handler(
     State(st): State<ServerState>,
     Json(cfg): Json<StorageConfig>,
 ) -> ApiResult {
-    let r = st.engine.test_storage_cfg(&cfg).await.map_err(ApiError::from)?;
-    Ok(Json(serde_json::to_value(r).map_err(CoreError::from).map_err(ApiError::from)?).into_response())
+    let r = st
+        .engine
+        .test_storage_cfg(&cfg)
+        .await
+        .map_err(ApiError::from)?;
+    Ok(Json(
+        serde_json::to_value(r)
+            .map_err(CoreError::from)
+            .map_err(ApiError::from)?,
+    )
+    .into_response())
 }
 
 async fn test_minio_handler(
@@ -442,36 +533,70 @@ async fn test_minio_handler(
     Json(cfg): Json<MinioConfig>,
 ) -> ApiResult {
     let r = st.engine.test_minio(&cfg).await.map_err(ApiError::from)?;
-    Ok(Json(serde_json::to_value(r).map_err(CoreError::from).map_err(ApiError::from)?).into_response())
+    Ok(Json(
+        serde_json::to_value(r)
+            .map_err(CoreError::from)
+            .map_err(ApiError::from)?,
+    )
+    .into_response())
 }
 
 async fn test_meili_handler(
     State(st): State<ServerState>,
     Json(cfg): Json<MeiliConfig>,
 ) -> ApiResult {
-    let r = st.engine.test_meili_cfg(&cfg).await.map_err(ApiError::from)?;
-    Ok(Json(serde_json::to_value(r).map_err(CoreError::from).map_err(ApiError::from)?).into_response())
+    let r = st
+        .engine
+        .test_meili_cfg(&cfg)
+        .await
+        .map_err(ApiError::from)?;
+    Ok(Json(
+        serde_json::to_value(r)
+            .map_err(CoreError::from)
+            .map_err(ApiError::from)?,
+    )
+    .into_response())
 }
 
 async fn test_vector_handler(
     State(st): State<ServerState>,
     Json(cfg): Json<VectorConfig>,
 ) -> ApiResult {
-    let r = st.engine.test_vector_cfg(&cfg).await.map_err(ApiError::from)?;
-    Ok(Json(serde_json::to_value(r).map_err(CoreError::from).map_err(ApiError::from)?).into_response())
+    let r = st
+        .engine
+        .test_vector_cfg(&cfg)
+        .await
+        .map_err(ApiError::from)?;
+    Ok(Json(
+        serde_json::to_value(r)
+            .map_err(CoreError::from)
+            .map_err(ApiError::from)?,
+    )
+    .into_response())
 }
 
 async fn metadata_rebuild_handler(State(st): State<ServerState>) -> ApiResult {
-    let r = st.engine.rebuild_local_index().await.map_err(ApiError::from)?;
+    let r = st
+        .engine
+        .rebuild_local_index()
+        .await
+        .map_err(ApiError::from)?;
     Ok(Json(r).into_response())
 }
 
 async fn metadata_export_handler(State(st): State<ServerState>) -> ApiResult {
-    let text = st.engine.export_local_json().await.map_err(ApiError::from)?;
+    let text = st
+        .engine
+        .export_local_json()
+        .await
+        .map_err(ApiError::from)?;
     Ok((
         [
             (CONTENT_TYPE, "application/json; charset=utf-8"),
-            (CONTENT_DISPOSITION, "attachment; filename=\"skills.meta.json\""),
+            (
+                CONTENT_DISPOSITION,
+                "attachment; filename=\"skills.meta.json\"",
+            ),
         ],
         text,
     )
@@ -482,17 +607,38 @@ async fn native_window_handler(
     State(st): State<ServerState>,
     Path(action): Path<String>,
 ) -> ApiResult {
-    let allowed = ["minimize", "maximize", "unmaximize", "toggle-maximize", "close", "start-dragging", "is-maximized"];
+    let allowed = [
+        "minimize",
+        "maximize",
+        "unmaximize",
+        "toggle-maximize",
+        "close",
+        "start-dragging",
+        "is-maximized",
+    ];
     if !allowed.contains(&action.as_str()) {
-        return Err(ApiError::from(CoreError::validation(format!("不支持的窗口操作：{}", action))));
+        return Err(ApiError::from(CoreError::validation(format!(
+            "不支持的窗口操作：{}",
+            action
+        ))));
     }
     let cb = st.native.window_action.clone().ok_or_else(|| {
-        ApiError::from(CoreError::new(400, "native_unavailable", "当前运行模式没有桌面窗口句柄（Docker 浏览器模式请直接关闭标签页）"))
+        ApiError::from(CoreError::new(
+            400,
+            "native_unavailable",
+            "当前运行模式没有桌面窗口句柄（Docker 浏览器模式请直接关闭标签页）",
+        ))
     })?;
     let action_clone = action.clone();
-    let res = tokio::task::spawn_blocking(move || cb(&action_clone)).await.map_err(|e| {
-        ApiError::from(CoreError::new(500, "native_task_error", format!("原生窗口任务失败：{}", e)))
-    })?;
+    let res = tokio::task::spawn_blocking(move || cb(&action_clone))
+        .await
+        .map_err(|e| {
+            ApiError::from(CoreError::new(
+                500,
+                "native_task_error",
+                format!("原生窗口任务失败：{}", e),
+            ))
+        })?;
     let val = res.map_err(|e| ApiError::from(CoreError::new(500, "native_error", e)))?;
     Ok(Json(json_value_ok(val)).into_response())
 }
@@ -509,11 +655,21 @@ async fn native_folder_handler(
 ) -> ApiResult {
     let initial = body.ok().and_then(|Json(b)| b.initial_path);
     let cb = st.native.pick_folder.clone().ok_or_else(|| {
-        ApiError::from(CoreError::new(400, "native_unavailable", "当前运行模式无系统目录选择器"))
+        ApiError::from(CoreError::new(
+            400,
+            "native_unavailable",
+            "当前运行模式无系统目录选择器",
+        ))
     })?;
-    let res = tokio::task::spawn_blocking(move || cb(initial)).await.map_err(|e| {
-        ApiError::from(CoreError::new(500, "native_task_error", format!("目录选择任务失败：{}", e)))
-    })?;
+    let res = tokio::task::spawn_blocking(move || cb(initial))
+        .await
+        .map_err(|e| {
+            ApiError::from(CoreError::new(
+                500,
+                "native_task_error",
+                format!("目录选择任务失败：{}", e),
+            ))
+        })?;
     let path = res.map_err(|e| ApiError::from(CoreError::new(500, "native_error", e)))?;
     ok_json(&json!({"path": path}))
 }
@@ -531,20 +687,34 @@ async fn native_open_path_handler(
         return Err(ApiError::from(CoreError::validation("路径不能为空")));
     }
     let cb = st.native.open_path.clone().ok_or_else(|| {
-        ApiError::from(CoreError::new(400, "native_unavailable", "当前运行模式不支持打开系统文件管理器"))
+        ApiError::from(CoreError::new(
+            400,
+            "native_unavailable",
+            "当前运行模式不支持打开系统文件管理器",
+        ))
     })?;
     let p = body.path.clone();
-    let res = tokio::task::spawn_blocking(move || cb(&p)).await.map_err(|e| {
-        ApiError::from(CoreError::new(500, "native_task_error", format!("打开目录任务失败：{}", e)))
-    })?;
+    let res = tokio::task::spawn_blocking(move || cb(&p))
+        .await
+        .map_err(|e| {
+            ApiError::from(CoreError::new(
+                500,
+                "native_task_error",
+                format!("打开目录任务失败：{}", e),
+            ))
+        })?;
     res.map_err(|e| ApiError::from(CoreError::new(500, "native_error", e)))?;
     ok_json(&json!({"path": body.path}))
 }
 
 pub async fn bind_listener(bind: &str) -> Result<(TcpListener, SocketAddr)> {
-    let listener = TcpListener::bind(bind)
-        .await
-        .map_err(|e| CoreError::new(500, "bind_error", format!("绑定监听地址 {} 失败：{}", bind, e)))?;
+    let listener = TcpListener::bind(bind).await.map_err(|e| {
+        CoreError::new(
+            500,
+            "bind_error",
+            format!("绑定监听地址 {} 失败：{}", bind, e),
+        )
+    })?;
     let addr = listener.local_addr()?;
     Ok((listener, addr))
 }

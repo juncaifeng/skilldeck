@@ -6,13 +6,18 @@ use skilldeck_cli::Cli;
 struct TempDir(PathBuf);
 impl TempDir {
     fn new(label: &str) -> Self {
-        let p = std::env::temp_dir().join(format!("skilldeck-cli-{label}-{}", uuid::Uuid::new_v4().simple()));
+        let p = std::env::temp_dir().join(format!(
+            "skilldeck-cli-{label}-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&p).unwrap();
         Self(p)
     }
 }
 impl Drop for TempDir {
-    fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 async fn run(args: &[&str]) -> (i32, String, String) {
@@ -20,7 +25,11 @@ async fn run(args: &[&str]) -> (i32, String, String) {
     let mut out = Vec::new();
     let mut err = Vec::new();
     let code = skilldeck_cli::execute(cli, &mut out, &mut err).await;
-    (code, String::from_utf8_lossy(&out).to_string(), String::from_utf8_lossy(&err).to_string())
+    (
+        code,
+        String::from_utf8_lossy(&out).to_string(),
+        String::from_utf8_lossy(&err).to_string(),
+    )
 }
 
 #[tokio::test]
@@ -41,10 +50,19 @@ async fn cli_end_to_end_against_local_fixture() {
         vec!["add", "."],
         vec!["commit", "-m", "init"],
     ] {
-        let st = std::process::Command::new("git").args(&args).current_dir(&repo).status().unwrap();
+        let st = std::process::Command::new("git")
+            .args(&args)
+            .current_dir(&repo)
+            .status()
+            .unwrap();
         assert!(st.success());
     }
-    let url = format!("file://{}", repo.to_string_lossy().replace('\\', "/").trim_start_matches('/'));
+    let url = format!(
+        "file://{}",
+        repo.to_string_lossy()
+            .replace('\\', "/")
+            .trim_start_matches('/')
+    );
 
     let (c, vout, _) = run(&["--version"]).await;
     assert_eq!(c, 0);
@@ -53,7 +71,18 @@ async fn cli_end_to_end_against_local_fixture() {
     let (c, dout, derr) = run(&["--home", &home_str, "doctor"]).await;
     assert_eq!(c, 0, "doctor failed: {dout}\n{derr}");
 
-    let (c, _, aerr) = run(&["--home", &home_str, "repo", "add", &url, "--branch", "main", "--alias", "CliFixture"]).await;
+    let (c, _, aerr) = run(&[
+        "--home",
+        &home_str,
+        "repo",
+        "add",
+        &url,
+        "--branch",
+        "main",
+        "--alias",
+        "CliFixture",
+    ])
+    .await;
     assert_eq!(c, 0, "repo add failed: {aerr}");
 
     // Use specific filter so seeded idle official repo is never touched.
@@ -68,7 +97,16 @@ async fn cli_end_to_end_against_local_fixture() {
     assert_eq!(c, 0);
     assert!(sr.contains("cli-pdf-extract"));
 
-    let (c, uout, _) = run(&["--home", &home_str, "use", "cli-pdf-extract", "--format", "json", "--no-copy"]).await;
+    let (c, uout, _) = run(&[
+        "--home",
+        &home_str,
+        "use",
+        "cli-pdf-extract",
+        "--format",
+        "json",
+        "--no-copy",
+    ])
+    .await;
     assert_eq!(c, 0);
     let v: serde_json::Value = serde_json::from_str(&uout).unwrap();
     assert_eq!(v["skill_id"], "cli-pdf-extract");
@@ -79,7 +117,15 @@ async fn cli_end_to_end_against_local_fixture() {
 
     let (c, _, _) = run(&["--home", &home_str, "config", "set", "storage", "local"]).await;
     assert_eq!(c, 0);
-    let (c, _, _) = run(&["--home", &home_str, "config", "set", "storage.minio.endpoint", "http://192.0.2.10:9000"]).await;
+    let (c, _, _) = run(&[
+        "--home",
+        &home_str,
+        "config",
+        "set",
+        "storage.minio.endpoint",
+        "http://192.0.2.10:9000",
+    ])
+    .await;
     assert_eq!(c, 0);
     let (c, cfgout, _) = run(&["--home", &home_str, "config", "get"]).await;
     assert_eq!(c, 0);

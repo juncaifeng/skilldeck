@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use crate::model::{VectorConfig, TestResponse};
+use crate::model::{TestResponse, VectorConfig};
 
 pub const DOCUMENT_TEMPLATE: &str = "{{doc.skill_id}} | {{doc.title}} | {{doc.desc}}";
 
@@ -39,7 +39,11 @@ fn extract_vector(resp: &Value) -> Option<Vec<f64>> {
         nums.filter(|n| !n.is_empty())
     };
     // OpenAI shape: {"data":[{"embedding":[...]}]}
-    if let Some(d) = resp.get("data").and_then(|d| d.as_array()).and_then(|a| a.first()) {
+    if let Some(d) = resp
+        .get("data")
+        .and_then(|d| d.as_array())
+        .and_then(|a| a.first())
+    {
         if let Some(v) = to_vec(&d["embedding"]) {
             return Some(v);
         }
@@ -103,10 +107,7 @@ pub async fn test_vector(v: &VectorConfig, http: &reqwest::Client) -> TestRespon
         }
     };
 
-    let req = http
-        .post(&url)
-        .json(&body)
-        .timeout(Duration::from_secs(45));
+    let req = http.post(&url).json(&body).timeout(Duration::from_secs(45));
     let resp = match with_bearer(req, &v.api_key).send().await {
         Ok(r) => r,
         Err(e) => {
@@ -153,7 +154,10 @@ pub async fn test_vector(v: &VectorConfig, http: &reqwest::Client) -> TestRespon
                 message: if dims_match {
                     format!("向量化连接成功 · 返回维度 {} 与配置一致", actual)
                 } else {
-                    format!("向量化服务可达，但维度不匹配（实际 {} / 配置 {}）", actual, v.dimensions)
+                    format!(
+                        "向量化服务可达，但维度不匹配（实际 {} / 配置 {}）",
+                        actual, v.dimensions
+                    )
                 },
                 detail: if dims_match {
                     format!("推理总耗时 {} ms · 模型 {} · 测试请求与 Meilisearch 索引使用的报文格式一致", latency, v.model)

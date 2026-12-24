@@ -61,7 +61,8 @@ impl S3Client {
         } else {
             format!("http://{}", cfg.endpoint)
         };
-        let u = Url::parse(&raw).map_err(|e| CoreError::validation(format!("MinIO Endpoint 无效：{}", e)))?;
+        let u = Url::parse(&raw)
+            .map_err(|e| CoreError::validation(format!("MinIO Endpoint 无效：{}", e)))?;
         let scheme = if cfg.use_ssl {
             "https"
         } else if u.scheme() == "https" {
@@ -108,14 +109,23 @@ impl S3Client {
         } else {
             format!("{}/{}", self.base_path, key)
         };
-        let mut url = format!("{}://{}{}", self.scheme, authority, uri_encode(&raw_path, false));
+        let mut url = format!(
+            "{}://{}{}",
+            self.scheme,
+            authority,
+            uri_encode(&raw_path, false)
+        );
         if !query.is_empty() {
             let mut enc: Vec<(String, String)> = query
                 .iter()
                 .map(|(k, v)| (uri_encode(k, true), uri_encode(v, true)))
                 .collect();
             enc.sort();
-            let qs = enc.into_iter().map(|(k, v)| format!("{}={}", k, v)).collect::<Vec<_>>().join("&");
+            let qs = enc
+                .into_iter()
+                .map(|(k, v)| format!("{}={}", k, v))
+                .collect::<Vec<_>>()
+                .join("&");
             url.push('?');
             url.push_str(&qs);
         }
@@ -147,7 +157,10 @@ impl S3Client {
                 .map(|(k, v)| (uri_encode(k, true), uri_encode(v, true)))
                 .collect();
             enc.sort();
-            enc.into_iter().map(|(k, v)| format!("{}={}", k, v)).collect::<Vec<_>>().join("&")
+            enc.into_iter()
+                .map(|(k, v)| format!("{}={}", k, v))
+                .collect::<Vec<_>>()
+                .join("&")
         };
         let _ = canonical_uri.clone();
         let amz_date = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
@@ -176,7 +189,10 @@ impl S3Client {
             scope,
             sha256_hex(canonical_request.as_bytes())
         );
-        let k_date = hmac_bytes(format!("AWS4{}", self.cfg.secret_key).as_bytes(), date_stamp.as_bytes());
+        let k_date = hmac_bytes(
+            format!("AWS4{}", self.cfg.secret_key).as_bytes(),
+            date_stamp.as_bytes(),
+        );
         let k_region = hmac_bytes(&k_date, b"us-east-1");
         let k_service = hmac_bytes(&k_region, b"s3");
         let k_signing = hmac_bytes(&k_service, b"aws4_request");
@@ -197,9 +213,9 @@ impl S3Client {
         if let Some(ct) = content_type {
             req = req.header("Content-Type", ct);
         }
-        req.send().await.map_err(|e| {
-            CoreError::storage(format!("无法连接 MinIO {}：{}", self.cfg.endpoint, e))
-        })
+        req.send()
+            .await
+            .map_err(|e| CoreError::storage(format!("无法连接 MinIO {}：{}", self.cfg.endpoint, e)))
     }
 
     fn host_header_for_url(&self, url: &str) -> String {
@@ -215,20 +231,32 @@ impl S3Client {
         self.host_header.clone()
     }
 
-    async fn check_status(resp: reqwest::Response, action: &str) -> Result<(reqwest::StatusCode, Vec<u8>)> {
+    async fn check_status(
+        resp: reqwest::Response,
+        action: &str,
+    ) -> Result<(reqwest::StatusCode, Vec<u8>)> {
         let status = resp.status();
-        let bytes = resp.bytes().await.map_err(|e| CoreError::storage(format!("读取 MinIO 响应失败：{}", e)))?.to_vec();
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| CoreError::storage(format!("读取 MinIO 响应失败：{}", e)))?
+            .to_vec();
         if status.is_success() {
             return Ok((status, bytes));
         }
         let text = String::from_utf8_lossy(&bytes);
         let code = xml_tag(&text, "Code").unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
         let msg = xml_tag(&text, "Message").unwrap_or_else(|| text.chars().take(300).collect());
-        Err(CoreError::storage(format!("{}失败：{} - {}", action, code, msg)))
+        Err(CoreError::storage(format!(
+            "{}失败：{} - {}",
+            action, code, msg
+        )))
     }
 
     pub async fn head_bucket_status(&self) -> Result<u16> {
-        let resp = self.request(Method::HEAD, "", &[], Vec::new(), None).await?;
+        let resp = self
+            .request(Method::HEAD, "", &[], Vec::new(), None)
+            .await?;
         Ok(resp.status().as_u16())
     }
 
@@ -249,7 +277,10 @@ impl S3Client {
             if after == 200 {
                 return Ok(());
             }
-            return Err(CoreError::storage(format!("创建 Bucket 后 HeadBucket 仍返回 HTTP {}", after)));
+            return Err(CoreError::storage(format!(
+                "创建 Bucket 后 HeadBucket 仍返回 HTTP {}",
+                after
+            )));
         }
         // Surface detailed error via GET-like call for body? Head returns no body; report status clearly.
         Err(CoreError::storage(format!(
@@ -259,19 +290,25 @@ impl S3Client {
     }
 
     pub async fn put_object(&self, key: &str, body: Vec<u8>, content_type: &str) -> Result<()> {
-        let resp = self.request(Method::PUT, key, &[], body, Some(content_type)).await?;
+        let resp = self
+            .request(Method::PUT, key, &[], body, Some(content_type))
+            .await?;
         let _ = Self::check_status(resp, &format!("上传对象 {}", key)).await?;
         Ok(())
     }
 
     pub async fn get_object(&self, key: &str) -> Result<Vec<u8>> {
-        let resp = self.request(Method::GET, key, &[], Vec::new(), None).await?;
+        let resp = self
+            .request(Method::GET, key, &[], Vec::new(), None)
+            .await?;
         let (_, bytes) = Self::check_status(resp, &format!("读取对象 {}", key)).await?;
         Ok(bytes)
     }
 
     pub async fn delete_object(&self, key: &str) -> Result<()> {
-        let resp = self.request(Method::DELETE, key, &[], Vec::new(), None).await?;
+        let resp = self
+            .request(Method::DELETE, key, &[], Vec::new(), None)
+            .await?;
         let st = resp.status();
         if st.is_success() || st.as_u16() == 404 {
             return Ok(());

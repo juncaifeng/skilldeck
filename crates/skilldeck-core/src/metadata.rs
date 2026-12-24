@@ -9,7 +9,7 @@ use crate::config::write_atomic;
 use crate::error::{CoreError, Result};
 use crate::meili::{meili_index_uid, MeiliClient};
 use crate::model::*;
-use crate::state::{sort_skills, local_now_string};
+use crate::state::{local_now_string, sort_skills};
 
 pub fn doc_id_for(uid: &str) -> String {
     sha256_hex(uid.as_bytes())[..32].to_string()
@@ -48,14 +48,25 @@ pub fn skill_to_export_item(skill: &Skill, repo_name: &str) -> Value {
     })
 }
 
-pub async fn write_local_published(cfg: &MetadataConfig, catalog: &PublishedCatalog) -> Result<String> {
+pub async fn write_local_published(
+    cfg: &MetadataConfig,
+    catalog: &PublishedCatalog,
+) -> Result<String> {
     let dir = std::path::PathBuf::from(cfg.local.dir.trim());
     std::fs::create_dir_all(&dir)?;
     let repos_map = &catalog.repos_info;
     let items: Vec<Value> = catalog
         .skills
         .iter()
-        .map(|s| skill_to_export_item(s, repos_map.get(&s.repo_id).map(|r| r.name.as_str()).unwrap_or("")))
+        .map(|s| {
+            skill_to_export_item(
+                s,
+                repos_map
+                    .get(&s.repo_id)
+                    .map(|r| r.name.as_str())
+                    .unwrap_or(""),
+            )
+        })
         .collect();
     let payload = json!({
         "schemaVersion": 1,
@@ -72,10 +83,17 @@ pub async fn write_local_published(cfg: &MetadataConfig, catalog: &PublishedCata
     Ok(path.to_string_lossy().to_string())
 }
 
-pub async fn write_local_candidates(cfg: &MetadataConfig, candidates: &[Skill], repos: &[Repo]) -> Result<String> {
+pub async fn write_local_candidates(
+    cfg: &MetadataConfig,
+    candidates: &[Skill],
+    repos: &[Repo],
+) -> Result<String> {
     let dir = std::path::PathBuf::from(cfg.local.dir.trim());
     std::fs::create_dir_all(&dir)?;
-    let repo_names: HashMap<&str, &str> = repos.iter().map(|r| (r.id.as_str(), r.name.as_str())).collect();
+    let repo_names: HashMap<&str, &str> = repos
+        .iter()
+        .map(|r| (r.id.as_str(), r.name.as_str()))
+        .collect();
     let items: Vec<Value> = candidates
         .iter()
         .map(|s| skill_to_export_item(s, repo_names.get(s.repo_id.as_str()).copied().unwrap_or("")))
@@ -91,8 +109,15 @@ pub async fn write_local_candidates(cfg: &MetadataConfig, candidates: &[Skill], 
     Ok(path.to_string_lossy().to_string())
 }
 
-pub fn export_candidates_json(cfg: &MetadataConfig, candidates: &[Skill], repos: &[Repo]) -> String {
-    let repo_names: HashMap<&str, &str> = repos.iter().map(|r| (r.id.as_str(), r.name.as_str())).collect();
+pub fn export_candidates_json(
+    cfg: &MetadataConfig,
+    candidates: &[Skill],
+    repos: &[Repo],
+) -> String {
+    let repo_names: HashMap<&str, &str> = repos
+        .iter()
+        .map(|r| (r.id.as_str(), r.name.as_str()))
+        .collect();
     let items: Vec<Value> = candidates
         .iter()
         .map(|s| skill_to_export_item(s, repo_names.get(s.repo_id.as_str()).copied().unwrap_or("")))
@@ -141,7 +166,11 @@ fn token_score(skill: &Skill, token: &str) -> i64 {
         score += 10;
         matched = true;
     }
-    if !matched { 0 } else { score }
+    if !matched {
+        0
+    } else {
+        score
+    }
 }
 
 pub fn filter_local_skills(
@@ -269,7 +298,10 @@ pub async fn search_published(
                         Ok(v2) => {
                             degraded = true;
                             used_hybrid = false;
-                            warning = format!("向量混合检索失败，已自动降级为 Meilisearch 关键词检索：{}", e);
+                            warning = format!(
+                                "向量混合检索失败，已自动降级为 Meilisearch 关键词检索：{}",
+                                e
+                            );
                             Ok(v2)
                         }
                         Err(e2) => Err(format!("{}；关键词重试也失败：{}", e, e2)),
@@ -282,7 +314,11 @@ pub async fn search_published(
 
         match res_val {
             Ok(val) => {
-                let hits = val.get("hits").and_then(|h| h.as_array()).cloned().unwrap_or_default();
+                let hits = val
+                    .get("hits")
+                    .and_then(|h| h.as_array())
+                    .cloned()
+                    .unwrap_or_default();
                 let mut by_uid: HashMap<&str, &Skill> = HashMap::new();
                 for s in &published.skills {
                     by_uid.insert(s.uid.as_str(), s);
@@ -296,15 +332,46 @@ pub async fn search_published(
                         // Transient window right after Meili swap: build item from index hit fields.
                         items.push(Skill {
                             uid: uid.to_string(),
-                            id: h.get("skill_id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                            title: h.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                            version: h.get("version").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                            repo_id: h.get("repoId").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                            group: h.get("group").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                            tags: h.get("tags").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
+                            id: h
+                                .get("skill_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            title: h
+                                .get("title")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            version: h
+                                .get("version")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            repo_id: h
+                                .get("repoId")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            group: h
+                                .get("group")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            tags: h
+                                .get("tags")
+                                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                                .unwrap_or_default(),
                             path: String::new(),
-                            updated: h.get("updated").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                            desc: h.get("desc").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                            updated: h
+                                .get("updated")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            desc: h
+                                .get("desc")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
                             storage_entry: String::new(),
                             files: Vec::new(),
                             source_dir: String::new(),
@@ -312,7 +379,10 @@ pub async fn search_published(
                     }
                 }
                 // Apply local sort preference when q is empty (Meili sort already applied, keep consistent)
-                let total = val.get("estimatedTotalHits").and_then(|n| n.as_u64()).unwrap_or(items.len() as u64);
+                let total = val
+                    .get("estimatedTotalHits")
+                    .and_then(|n| n.as_u64())
+                    .unwrap_or(items.len() as u64);
                 return SearchResponse {
                     items,
                     total,
@@ -324,7 +394,8 @@ pub async fn search_published(
                 };
             }
             Err(e) => {
-                let mut local = filter_local_skills(&published.skills, q, repo_id, group, sort, limit);
+                let mut local =
+                    filter_local_skills(&published.skills, q, repo_id, group, sort, limit);
                 if local.len() > limit {
                     local.truncate(limit);
                 }
@@ -350,11 +421,22 @@ pub async fn search_published(
         let p = std::path::Path::new(&saved_cfg.metadata.local.dir).join("skills.meta.json");
         if !p.exists() {
             degraded = true;
-            warning = format!("本地元数据文件 {} 不存在，正在使用本地目录快照检索；请在管理端重新发布以重建。", p.display());
+            warning = format!(
+                "本地元数据文件 {} 不存在，正在使用本地目录快照检索；请在管理端重新发布以重建。",
+                p.display()
+            );
         }
     }
     let items = filter_local_skills(&published.skills, q, repo_id, group, sort, limit);
-    let total = filter_local_skills(&published.skills, q, repo_id, group, sort, usize::MAX.min(1_000_000)).len() as u64;
+    let total = filter_local_skills(
+        &published.skills,
+        q,
+        repo_id,
+        group,
+        sort,
+        usize::MAX.min(1_000_000),
+    )
+    .len() as u64;
     SearchResponse {
         items,
         total,
@@ -390,7 +472,9 @@ pub async fn publish_meili_atomic(
     let staging = meili_index_uid(&cfg.index, &format!("stg_{}_{}", version_num, short_id));
 
     // 1. Build and verify a brand-new staging index; live target remains untouched until swap.
-    mc.create_index(&staging, "docId").await.map_err(CoreError::metadata)?;
+    mc.create_index(&staging, "docId")
+        .await
+        .map_err(CoreError::metadata)?;
 
     let build_result = async {
         let settings = MeiliClient::default_settings(cfg.vector.enabled, &cfg.vector);
@@ -429,7 +513,10 @@ pub async fn publish_meili_atomic(
 
     let mut warnings = Vec::new();
     if let Err(e) = mc.delete_index(&staging).await {
-        warnings.push(format!("旧索引副本 {} 清理未完成（不影响使用端）：{}", staging, e.message));
+        warnings.push(format!(
+            "旧索引副本 {} 清理未完成（不影响使用端）：{}",
+            staging, e.message
+        ));
     }
 
     Ok(MeiliPublishOutcome {

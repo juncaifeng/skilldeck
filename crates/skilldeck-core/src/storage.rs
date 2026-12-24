@@ -15,8 +15,14 @@ pub fn s3_client(cfg: &MinioConfig, http: &reqwest::Client) -> Result<S3Client> 
 }
 
 fn content_type_for(rel: &str) -> String {
-    let base = mime_guess::from_path(rel).first_or_octet_stream().to_string();
-    if base.starts_with("text/") || base == "application/json" || base == "application/yaml" || rel.ends_with(".md") {
+    let base = mime_guess::from_path(rel)
+        .first_or_octet_stream()
+        .to_string();
+    if base.starts_with("text/")
+        || base == "application/json"
+        || base == "application/yaml"
+        || rel.ends_with(".md")
+    {
         if base.starts_with("text/plain") {
             return "text/markdown; charset=utf-8".to_string();
         }
@@ -47,13 +53,25 @@ async fn test_minio(cfg: &MinioConfig, http: &reqwest::Client) -> TestResponse {
     let start = Instant::now();
     let s3 = match S3Client::new(cfg, http.clone()) {
         Ok(c) => c,
-        Err(e) => return fail_test("Endpoint 无效", e.message, start.elapsed().as_millis() as u64),
+        Err(e) => {
+            return fail_test(
+                "Endpoint 无效",
+                e.message,
+                start.elapsed().as_millis() as u64,
+            )
+        }
     };
     let mut checks = Vec::new();
     let t0 = Instant::now();
     let head = match s3.head_bucket_status().await {
         Ok(s) => s,
-        Err(e) => return fail_test("HeadBucket 请求失败", e.message, start.elapsed().as_millis() as u64),
+        Err(e) => {
+            return fail_test(
+                "HeadBucket 请求失败",
+                e.message,
+                start.elapsed().as_millis() as u64,
+            )
+        }
     };
     let head_ms = t0.elapsed().as_millis();
     if head == 404 {
@@ -80,8 +98,15 @@ async fn test_minio(cfg: &MinioConfig, http: &reqwest::Client) -> TestResponse {
 
     let probe_key = format!(".skilldeck-probes/{}-probe.txt", Uuid::new_v4().simple());
     let payload = b"skilldeck read/write probe".to_vec();
-    if let Err(e) = s3.put_object(&probe_key, payload.clone(), "text/plain").await {
-        let mut r = fail_test("桶存在，但写入探针失败", e.message, start.elapsed().as_millis() as u64);
+    if let Err(e) = s3
+        .put_object(&probe_key, payload.clone(), "text/plain")
+        .await
+    {
+        let mut r = fail_test(
+            "桶存在，但写入探针失败",
+            e.message,
+            start.elapsed().as_millis() as u64,
+        );
         r.checks = checks;
         return r;
     }
@@ -93,13 +118,21 @@ async fn test_minio(cfg: &MinioConfig, http: &reqwest::Client) -> TestResponse {
         }
         Ok(_) => {
             let _ = s3.delete_object(&probe_key).await;
-            let mut r = fail_test("读写探针校验不一致", "GetObject 返回字节与写入内容不同".to_string(), start.elapsed().as_millis() as u64);
+            let mut r = fail_test(
+                "读写探针校验不一致",
+                "GetObject 返回字节与写入内容不同".to_string(),
+                start.elapsed().as_millis() as u64,
+            );
             r.checks = checks;
             return r;
         }
         Err(e) => {
             let _ = s3.delete_object(&probe_key).await;
-            let mut r = fail_test("桶可写，但读取探针失败", e.message, start.elapsed().as_millis() as u64);
+            let mut r = fail_test(
+                "桶可写，但读取探针失败",
+                e.message,
+                start.elapsed().as_millis() as u64,
+            );
             r.checks = checks;
             return r;
         }
@@ -117,8 +150,16 @@ async fn test_minio(cfg: &MinioConfig, http: &reqwest::Client) -> TestResponse {
         detail: format!(
             "往返与读写总耗时 {} ms · {} · 寻址方式：{}",
             latency,
-            if cfg.use_ssl { "TLS/HTTPS 传输" } else { "HTTP 传输" },
-            if cfg.path_style { "Path-Style" } else { "Virtual-Hosted" }
+            if cfg.use_ssl {
+                "TLS/HTTPS 传输"
+            } else {
+                "HTTP 传输"
+            },
+            if cfg.path_style {
+                "Path-Style"
+            } else {
+                "Virtual-Hosted"
+            }
         ),
         latency_ms: latency,
         dimensions: None,
@@ -134,18 +175,32 @@ fn test_local(dir: &str) -> TestResponse {
     }
     let path = PathBuf::from(dir.trim());
     if let Err(e) = std::fs::create_dir_all(&path) {
-        return fail_test("目录不可创建", format!("{}：{}", path.display(), e), start.elapsed().as_millis() as u64);
+        return fail_test(
+            "目录不可创建",
+            format!("{}：{}", path.display(), e),
+            start.elapsed().as_millis() as u64,
+        );
     }
     let probe = path.join(format!(".skilldeck-probe-{}.tmp", Uuid::new_v4().simple()));
     let mut checks = Vec::new();
     if let Err(e) = std::fs::write(&probe, b"skilldeck-probe") {
-        return fail_test("目录不可写", format!("{}：{}", path.display(), e), start.elapsed().as_millis() as u64);
+        return fail_test(
+            "目录不可写",
+            format!("{}：{}", path.display(), e),
+            start.elapsed().as_millis() as u64,
+        );
     }
     checks.push("写入临时探针成功".to_string());
-    let ok_read = std::fs::read(&probe).map(|b| b == b"skilldeck-probe").unwrap_or(false);
+    let ok_read = std::fs::read(&probe)
+        .map(|b| b == b"skilldeck-probe")
+        .unwrap_or(false);
     let _ = std::fs::remove_file(&probe);
     if !ok_read {
-        return fail_test("读取探针失败", "写入后读回内容不一致".to_string(), start.elapsed().as_millis() as u64);
+        return fail_test(
+            "读取探针失败",
+            "写入后读回内容不一致".to_string(),
+            start.elapsed().as_millis() as u64,
+        );
     }
     checks.push("读取并清理探针成功".to_string());
     let free_str = fs2::available_space(&path)
@@ -214,7 +269,11 @@ pub async fn upload_skill_package(
             skill.id, skill.source_dir
         )));
     }
-    let entry_folder = format!("{}-{}", slugify(&skill.id), &sha256_hex(skill.uid.as_bytes())[..8]);
+    let entry_folder = format!(
+        "{}-{}",
+        slugify(&skill.id),
+        &sha256_hex(skill.uid.as_bytes())[..8]
+    );
     let storage_entry = format!("{}/{}", storage_prefix.trim_matches('/'), entry_folder);
 
     let mut rel_files: Vec<String> = if skill.files.is_empty() {
@@ -258,11 +317,18 @@ pub async fn upload_skill_package(
         let bytes = std::fs::read(&src)?;
         if let Some(client) = &s3 {
             let key = format!("{}/{}", storage_entry, rel);
-            client.put_object(&key, bytes.clone(), &content_type_for(&rel)).await?;
+            client
+                .put_object(&key, bytes.clone(), &content_type_for(&rel))
+                .await?;
         } else {
             let dst = base_local.join(&storage_entry).join(&rel);
-            if !path_within(&base_local, &dst.parent().unwrap_or(&base_local)) && dst.parent().map(|p| p.exists()).unwrap_or(false) {
-                return Err(CoreError::storage(format!("目标路径越界：{}", dst.display())));
+            if !path_within(&base_local, &dst.parent().unwrap_or(&base_local))
+                && dst.parent().map(|p| p.exists()).unwrap_or(false)
+            {
+                return Err(CoreError::storage(format!(
+                    "目标路径越界：{}",
+                    dst.display()
+                )));
             }
             write_atomic(&dst, &bytes)?;
         }
@@ -271,7 +337,10 @@ pub async fn upload_skill_package(
     }
 
     if !uploaded_files.iter().any(|f| f == "SKILL.md") {
-        return Err(CoreError::storage(format!("{} 包内缺少 SKILL.md，拒绝发布不完整包", skill.id)));
+        return Err(CoreError::storage(format!(
+            "{} 包内缺少 SKILL.md，拒绝发布不完整包",
+            skill.id
+        )));
     }
 
     let mut updated = skill.clone();
@@ -294,10 +363,16 @@ pub async fn write_storage_manifest(
     if storage.backend == "minio" {
         let s3 = S3Client::new(&storage.minio, http.clone())?;
         let key = format!("{}/catalog.json", storage_prefix.trim_matches('/'));
-        s3.put_object(&key, content.as_bytes().to_vec(), "application/json; charset=utf-8")
-            .await?;
+        s3.put_object(
+            &key,
+            content.as_bytes().to_vec(),
+            "application/json; charset=utf-8",
+        )
+        .await?;
     } else {
-        let path = Path::new(storage.local.path.trim()).join(storage_prefix).join("catalog.json");
+        let path = Path::new(storage.local.path.trim())
+            .join(storage_prefix)
+            .join("catalog.json");
         write_atomic(&path, content.as_bytes())?;
     }
     Ok(())
@@ -310,27 +385,42 @@ pub async fn read_published_file(
     http: &reqwest::Client,
 ) -> Result<Vec<u8>> {
     if skill.storage_entry.is_empty() {
-        return Err(CoreError::not_found(format!("Skill {} 尚未发布到对象存储", skill.id)));
+        return Err(CoreError::not_found(format!(
+            "Skill {} 尚未发布到对象存储",
+            skill.id
+        )));
     }
     if storage.backend == "minio" {
         let s3 = S3Client::new(&storage.minio, http.clone())?;
-        s3.get_object(&format!("{}/{}", skill.storage_entry, rel)).await
+        s3.get_object(&format!("{}/{}", skill.storage_entry, rel))
+            .await
     } else {
         let base = PathBuf::from(storage.local.path.trim());
         let path = base.join(&skill.storage_entry).join(rel);
         if !path_within(&base, &path) {
             return Err(CoreError::forbidden("非法文件路径"));
         }
-        std::fs::read(&path).map_err(|e| CoreError::storage(format!("从本地存储读取 {} 失败：{}", rel, e)))
+        std::fs::read(&path)
+            .map_err(|e| CoreError::storage(format!("从本地存储读取 {} 失败：{}", rel, e)))
     }
 }
 
 pub fn collect_skill_rel_files(dir: &Path) -> Vec<String> {
     let mut files = Vec::new();
-    for e in WalkDir::new(dir).follow_links(false).max_depth(6).into_iter().filter_entry(|e| e.file_name() != ".git").flatten() {
+    for e in WalkDir::new(dir)
+        .follow_links(false)
+        .max_depth(6)
+        .into_iter()
+        .filter_entry(|e| e.file_name() != ".git")
+        .flatten()
+    {
         if e.file_type().is_file() {
             let rel = e.path().strip_prefix(dir).unwrap_or(e.path());
-            let s = rel.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect::<Vec<_>>().join("/");
+            let s = rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().to_string())
+                .collect::<Vec<_>>()
+                .join("/");
             if !s.starts_with("..") {
                 files.push(s);
             }

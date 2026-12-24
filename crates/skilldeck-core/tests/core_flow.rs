@@ -14,14 +14,21 @@ use skilldeck_core::{Engine, EngineOptions};
 struct TempDir(PathBuf);
 impl TempDir {
     fn new(label: &str) -> Self {
-        let p = std::env::temp_dir().join(format!("skilldeck-{label}-{}", uuid::Uuid::new_v4().simple()));
+        let p = std::env::temp_dir().join(format!(
+            "skilldeck-{label}-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&p).unwrap();
         Self(p)
     }
-    fn path(&self) -> &Path { &self.0 }
+    fn path(&self) -> &Path {
+        &self.0
+    }
 }
 impl Drop for TempDir {
-    fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 fn run_git(args: &[&str], cwd: &Path) {
@@ -31,7 +38,12 @@ fn run_git(args: &[&str], cwd: &Path) {
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()
         .expect("git spawn");
-    assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "git {:?} failed: {}",
+        args,
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 fn make_fixture_repo(dir: &Path) {
@@ -42,7 +54,11 @@ fn make_fixture_repo(dir: &Path) {
         "---\nname: pdf-extract\ndescription: Extract tables from PDF files.\nversion: 2.1.0\ntags: [pdf, parser]\n---\n# PDF Extract\nReal body instructions.\n",
     )
     .unwrap();
-    std::fs::write(dir.join("skills/pdf-extract/helper.py"), "print('helper')\n").unwrap();
+    std::fs::write(
+        dir.join("skills/pdf-extract/helper.py"),
+        "print('helper')\n",
+    )
+    .unwrap();
     std::fs::write(
         dir.join("skills/code-review/SKILL.md"),
         "---\nname: code-review\ndescription: Review git diffs for bugs.\ntags: git, review\n---\n# Code Review\n",
@@ -68,7 +84,8 @@ fn validation_and_frontmatter_rules() {
     assert!(validate_branch("--upload-pack=evil").is_err());
     assert!(validate_branch("bad..name").is_err());
 
-    let (fm, body) = frontmatter_parts("\u{feff}---\r\nname: demo\r\nversion: 1.2\r\n---\r\n# Body\r\ntext\r\n");
+    let (fm, body) =
+        frontmatter_parts("\u{feff}---\r\nname: demo\r\nversion: 1.2\r\n---\r\n# Body\r\ntext\r\n");
     assert!(fm.contains("name: demo"), "fm={fm}");
     assert!(body.contains("# Body"), "body={body}");
 
@@ -95,15 +112,29 @@ async fn spawn_fake_s3() -> (String, tokio::task::JoinHandle<()>) {
     async fn handler(State(st): State<Store>, req: Request) -> Response {
         let method = req.method().to_string();
         let uri = req.uri().to_string();
-        let auth = req.headers().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-        st.requests.lock().unwrap().push(format!("{method} {uri} auth={auth}"));
+        let auth = req
+            .headers()
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        st.requests
+            .lock()
+            .unwrap()
+            .push(format!("{method} {uri} auth={auth}"));
         let path = req.uri().path().to_string();
-        let body = axum::body::to_bytes(req.into_body(), 10 * 1024 * 1024).await.unwrap_or_default().to_vec();
+        let body = axum::body::to_bytes(req.into_body(), 10 * 1024 * 1024)
+            .await
+            .unwrap_or_default()
+            .to_vec();
         let key = path.trim_start_matches('/').to_string();
         match method.as_str() {
             "HEAD" => StatusCode::OK.into_response(),
             "PUT" => {
-                assert!(auth.starts_with("AWS4-HMAC-SHA256 Credential="), "missing SigV4 header: {auth}");
+                assert!(
+                    auth.starts_with("AWS4-HMAC-SHA256 Credential="),
+                    "missing SigV4 header: {auth}"
+                );
                 st.objects.lock().unwrap().insert(key, body);
                 StatusCode::OK.into_response()
             }
@@ -120,7 +151,9 @@ async fn spawn_fake_s3() -> (String, tokio::task::JoinHandle<()>) {
             _ => StatusCode::METHOD_NOT_ALLOWED.into_response(),
         }
     }
-    let app = Router::new().fallback(axum::routing::any(handler)).with_state(Store::default());
+    let app = Router::new()
+        .fallback(axum::routing::any(handler))
+        .with_state(Store::default());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let handle = tokio::spawn(async move {
@@ -142,12 +175,18 @@ async fn s3_sigv4_protocol_against_local_http_endpoint() {
             use_ssl: false,
             path_style: true,
         },
-        local: LocalStorageConfig { path: String::new() },
+        local: LocalStorageConfig {
+            path: String::new(),
+        },
     };
     let http = reqwest::Client::new();
     let r = skilldeck_core::storage::test_storage(&cfg, &http).await;
     assert!(r.ok, "test_storage failed: {} — {}", r.message, r.detail);
-    assert!(r.checks.iter().any(|c| c.contains("DeleteObject")), "{:?}", r.checks);
+    assert!(
+        r.checks.iter().any(|c| c.contains("DeleteObject")),
+        "{:?}",
+        r.checks
+    );
     handle.abort();
 }
 
@@ -251,7 +290,10 @@ async fn engine_sync_publish_and_snapshot_isolation_flow() {
     assert_eq!(engine.snapshot().unwrap().published.skills.len(), 2);
     let unconfirmed = engine.publish_blocking(false).await;
     assert!(unconfirmed.is_err());
-    assert_eq!(unconfirmed.err().unwrap().code, "risk_confirmation_required");
+    assert_eq!(
+        unconfirmed.err().unwrap().code,
+        "risk_confirmation_required"
+    );
     assert_eq!(engine.snapshot().unwrap().published.skills.len(), 2);
 
     let after = engine.publish_blocking(true).await.unwrap();

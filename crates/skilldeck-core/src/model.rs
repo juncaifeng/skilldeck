@@ -97,7 +97,10 @@ impl Config {
                 backend: env_or(&["SKILLDECK_STORAGE_BACKEND"], "local"),
                 minio: MinioConfig {
                     endpoint: env_or(&["MINIO_ENDPOINT"], "http://127.0.0.1:9000"),
-                    bucket: env_or(&["MINIO_BUCKET", "SKILLDECK_MINIO_BUCKET"], "skilldeck-assets"),
+                    bucket: env_or(
+                        &["MINIO_BUCKET", "SKILLDECK_MINIO_BUCKET"],
+                        "skilldeck-assets",
+                    ),
                     access_key: env_or(&["MINIO_ACCESS_KEY", "AWS_ACCESS_KEY_ID"], ""),
                     secret_key: env_or(&["MINIO_SECRET_KEY", "AWS_SECRET_ACCESS_KEY"], ""),
                     use_ssl: false,

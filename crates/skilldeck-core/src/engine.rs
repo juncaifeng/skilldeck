@@ -72,13 +72,21 @@ impl Engine {
         let paths = Paths::resolve(opts.home)?;
         let cfg = load_config(&paths)?;
         let seed = opts.seed_default_repo
-            && std::env::var("SKILLDECK_NO_SEED").map(|v| v != "1" && v != "true").unwrap_or(true);
+            && std::env::var("SKILLDECK_NO_SEED")
+                .map(|v| v != "1" && v != "true")
+                .unwrap_or(true);
         let store = StateStore::init(paths.clone(), &cfg, seed)?;
         let http = reqwest::Client::builder()
             .user_agent(format!("skilldeck/{}", env!("CARGO_PKG_VERSION")))
             .redirect(reqwest::redirect::Policy::limited(5))
             .build()
-            .map_err(|e| CoreError::new(500, "http_client_error", format!("初始化 HTTP 客户端失败：{}", e)))?;
+            .map_err(|e| {
+                CoreError::new(
+                    500,
+                    "http_client_error",
+                    format!("初始化 HTTP 客户端失败：{}", e),
+                )
+            })?;
         Ok(Self {
             inner: Arc::new(EngineInner {
                 paths,
@@ -107,7 +115,10 @@ impl Engine {
         if !self.inner.auto_sync_on_start {
             return;
         }
-        if std::env::var("SKILLDECK_NO_AUTOSYNC").map(|v| v == "1" || v == "true").unwrap_or(false) {
+        if std::env::var("SKILLDECK_NO_AUTOSYNC")
+            .map(|v| v == "1" || v == "true")
+            .unwrap_or(false)
+        {
             return;
         }
         let cfg = match load_config(&self.inner.paths) {
@@ -218,13 +229,21 @@ impl Engine {
         let url = req.url.trim().to_string();
         let branch = {
             let b = req.branch.trim();
-            if b.is_empty() { "main".to_string() } else { b.to_string() }
+            if b.is_empty() {
+                "main".to_string()
+            } else {
+                b.to_string()
+            }
         };
         validate_git_url(&url).map_err(CoreError::validation)?;
         validate_branch(&branch).map_err(CoreError::validation)?;
 
         let repo = self.inner.store.update(|st| {
-            if st.repos.iter().any(|r| normalize_repo_url(&r.url) == normalize_repo_url(&url)) {
+            if st
+                .repos
+                .iter()
+                .any(|r| normalize_repo_url(&r.url) == normalize_repo_url(&url))
+            {
                 return Err(CoreError::conflict(
                     "duplicate_repo",
                     "该 Git 仓库已在列表中（忽略 .git 后缀与末尾斜杠差异），无需重复添加。",
@@ -245,9 +264,17 @@ impl Engine {
                 url: url.clone(),
                 branch: branch.clone(),
                 enabled: true,
-                status: if start_background_sync { "syncing".into() } else { "idle".into() },
+                status: if start_background_sync {
+                    "syncing".into()
+                } else {
+                    "idle".into()
+                },
                 commit: String::new(),
-                last_sync: if start_background_sync { "排队中".into() } else { "尚未同步".into() },
+                last_sync: if start_background_sync {
+                    "排队中".into()
+                } else {
+                    "尚未同步".into()
+                },
                 last_sync_at: None,
                 auto_sync: req.auto_sync,
                 error: String::new(),
@@ -348,7 +375,9 @@ impl Engine {
                         r.name.to_lowercase().contains(q)
                             || r.id.to_lowercase().contains(q)
                             || r.url.to_lowercase().contains(q)
-                            || repo_short_from_url(&r.url, &r.name).to_lowercase().contains(q)
+                            || repo_short_from_url(&r.url, &r.name)
+                                .to_lowercase()
+                                .contains(q)
                     }
                 })
                 .collect()
@@ -372,13 +401,22 @@ impl Engine {
                             .ok()
                             .and_then(|st| st.repos.into_iter().find(|x| x.id == r.id))
                             .unwrap_or(r);
-                        out.push(SyncOutcomeRow { repo, error: Some(e.message) });
+                        out.push(SyncOutcomeRow {
+                            repo,
+                            error: Some(e.message),
+                        });
                     }
                 },
                 Ok(None) => {
-                    out.push(SyncOutcomeRow { repo: r, error: Some("仓库已在同步中，跳过".to_string()) });
+                    out.push(SyncOutcomeRow {
+                        repo: r,
+                        error: Some("仓库已在同步中，跳过".to_string()),
+                    });
                 }
-                Err(e) => out.push(SyncOutcomeRow { repo: r, error: Some(e.message) }),
+                Err(e) => out.push(SyncOutcomeRow {
+                    repo: r,
+                    error: Some(e.message),
+                }),
             }
         }
         Ok(out)
@@ -392,7 +430,9 @@ impl Engine {
                         .repos
                         .iter()
                         .position(|r| r.id == repo.id)
-                        .ok_or_else(|| CoreError::not_found(format!("仓库 {} 在同步期间已被移除", repo.name)))?;
+                        .ok_or_else(|| {
+                            CoreError::not_found(format!("仓库 {} 在同步期间已被移除", repo.name))
+                        })?;
                     st.repos[idx].status = "synced".to_string();
                     st.repos[idx].commit = outcome.commit.clone();
                     st.repos[idx].last_sync = local_now_string();
@@ -503,7 +543,12 @@ impl Engine {
             .publish_lock
             .clone()
             .try_lock_owned()
-            .map_err(|_| CoreError::conflict("publish_in_progress", "统一目录正在发布中，请等待当前任务完成"))?;
+            .map_err(|_| {
+                CoreError::conflict(
+                    "publish_in_progress",
+                    "统一目录正在发布中，请等待当前任务完成",
+                )
+            })?;
         let cfg = self.prepare_publish_preflight(confirm_risks)?;
         let initial_job = self.mark_publish_started(&cfg)?;
         drop(guard);
@@ -513,7 +558,11 @@ impl Engine {
             let _lock = engine.inner.publish_lock.clone().lock_owned().await;
             match engine.execute_publish_steps(&cfg).await {
                 Ok(cat) => {
-                    tracing::info!("published catalog {} with {} skills", cat.version_label, cat.skills.len());
+                    tracing::info!(
+                        "published catalog {} with {} skills",
+                        cat.version_label,
+                        cat.skills.len()
+                    );
                 }
                 Err(e) => {
                     tracing::error!("publish failed: {}", e.message);
@@ -533,7 +582,10 @@ impl Engine {
     fn prepare_publish_preflight(&self, confirm_risks: bool) -> Result<Config> {
         let st = self.inner.store.read()?;
         if st.publish_job.running {
-            return Err(CoreError::conflict("publish_in_progress", "统一目录正在发布中，请稍候"));
+            return Err(CoreError::conflict(
+                "publish_in_progress",
+                "统一目录正在发布中，请稍候",
+            ));
         }
         let syncing_names: Vec<&str> = st
             .repos
@@ -544,7 +596,10 @@ impl Engine {
         if !syncing_names.is_empty() {
             return Err(CoreError::conflict(
                 "sync_in_progress",
-                format!("启用的仓库正在同步中（{}），请等待同步完成后再发布", syncing_names.join("、")),
+                format!(
+                    "启用的仓库正在同步中（{}），请等待同步完成后再发布",
+                    syncing_names.join("、")
+                ),
             ));
         }
         let cfg = self.get_config()?;
@@ -559,8 +614,11 @@ impl Engine {
         let risks = publish_risks(&st, &cfg);
         if !risks.is_empty() && !confirm_risks {
             let diff = compute_publish_diff(&st);
-            return Err(CoreError::conflict("risk_confirmation_required", "本次发布包含需要确认的高风险变更")
-                .with_extra(json!({ "diff": diff, "risks": risks })));
+            return Err(CoreError::conflict(
+                "risk_confirmation_required",
+                "本次发布包含需要确认的高风险变更",
+            )
+            .with_extra(json!({ "diff": diff, "risks": risks })));
         }
         Ok(cfg)
     }
@@ -624,7 +682,10 @@ impl Engine {
         let published_at = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
 
         let storage_desc = match cfg.storage.backend.as_str() {
-            "minio" => format!("MinIO {} / bucket={}", cfg.storage.minio.endpoint, cfg.storage.minio.bucket),
+            "minio" => format!(
+                "MinIO {} / bucket={}",
+                cfg.storage.minio.endpoint, cfg.storage.minio.bucket
+            ),
             _ => format!("本地目录 {}", cfg.storage.local.path),
         };
         self.set_stage("正在检查对象存储", &storage_desc, 0, total)?;
@@ -727,13 +788,35 @@ impl Engine {
             .await?;
             catalog.meta_index_uid = out.target_index;
             warnings.extend(out.warnings);
-            self.set_stage("正在写入目录清单", "Meilisearch 已原子切换，正在写入对象存储 catalog.json", total, total)?;
-            write_storage_manifest(&cfg.storage, &storage_prefix, &manifest_json(&catalog), &self.inner.http).await?;
+            self.set_stage(
+                "正在写入目录清单",
+                "Meilisearch 已原子切换，正在写入对象存储 catalog.json",
+                total,
+                total,
+            )?;
+            write_storage_manifest(
+                &cfg.storage,
+                &storage_prefix,
+                &manifest_json(&catalog),
+                &self.inner.http,
+            )
+            .await?;
         } else {
             catalog.meta_index_uid = "skills.meta.json".to_string();
-            self.set_stage("正在写入 Local JSON 元数据索引", &cfg.metadata.local.dir, total, total)?;
+            self.set_stage(
+                "正在写入 Local JSON 元数据索引",
+                &cfg.metadata.local.dir,
+                total,
+                total,
+            )?;
             write_local_published(&cfg.metadata, &catalog).await?;
-            write_storage_manifest(&cfg.storage, &storage_prefix, &manifest_json(&catalog), &self.inner.http).await?;
+            write_storage_manifest(
+                &cfg.storage,
+                &storage_prefix,
+                &manifest_json(&catalog),
+                &self.inner.http,
+            )
+            .await?;
         }
 
         let summary_detail = format!(
@@ -810,21 +893,43 @@ impl Engine {
         .await)
     }
 
-    pub fn find_skill_any(&self, key: &str, published_only: bool) -> Result<(Skill, bool, HashMap<String, RepoInfo>)> {
+    pub fn find_skill_any(
+        &self,
+        key: &str,
+        published_only: bool,
+    ) -> Result<(Skill, bool, HashMap<String, RepoInfo>)> {
         let st = self.inner.store.read()?;
-        let mut pub_by_uid: Vec<&Skill> = st.published.skills.iter().filter(|s| s.uid == key).collect();
-        let mut pub_by_id: Vec<&Skill> = st.published.skills.iter().filter(|s| s.id == key).collect();
+        let mut pub_by_uid: Vec<&Skill> = st
+            .published
+            .skills
+            .iter()
+            .filter(|s| s.uid == key)
+            .collect();
+        let mut pub_by_id: Vec<&Skill> =
+            st.published.skills.iter().filter(|s| s.id == key).collect();
         if pub_by_uid.len() == 1 {
-            return Ok((pub_by_uid.remove(0).clone(), true, st.published.repos_info.clone()));
+            return Ok((
+                pub_by_uid.remove(0).clone(),
+                true,
+                st.published.repos_info.clone(),
+            ));
         }
         if pub_by_id.len() == 1 {
-            return Ok((pub_by_id.remove(0).clone(), true, st.published.repos_info.clone()));
+            return Ok((
+                pub_by_id.remove(0).clone(),
+                true,
+                st.published.repos_info.clone(),
+            ));
         }
         if pub_by_id.len() > 1 {
             let keys: Vec<String> = pub_by_id.iter().map(|s| s.uid.clone()).collect();
             return Err(CoreError::conflict(
                 "ambiguous_skill_id",
-                format!("ID \"{}\" 对应多个已发布 Skill，请改用 UID：{}", key, keys.join(", ")),
+                format!(
+                    "ID \"{}\" 对应多个已发布 Skill，请改用 UID：{}",
+                    key,
+                    keys.join(", ")
+                ),
             ));
         }
         if published_only {
@@ -835,23 +940,43 @@ impl Engine {
         }
         let cand_by_uid: Vec<&Skill> = st.skills.iter().filter(|s| s.uid == key).collect();
         if cand_by_uid.len() == 1 {
-            return Ok((cand_by_uid[0].clone(), false, st.published.repos_info.clone()));
+            return Ok((
+                cand_by_uid[0].clone(),
+                false,
+                st.published.repos_info.clone(),
+            ));
         }
         let cand_by_id: Vec<&Skill> = st.skills.iter().filter(|s| s.id == key).collect();
         if cand_by_id.len() == 1 {
-            return Ok((cand_by_id[0].clone(), false, st.published.repos_info.clone()));
+            return Ok((
+                cand_by_id[0].clone(),
+                false,
+                st.published.repos_info.clone(),
+            ));
         }
         if cand_by_id.len() > 1 {
             let keys: Vec<String> = cand_by_id.iter().map(|s| s.uid.clone()).collect();
             return Err(CoreError::conflict(
                 "ambiguous_skill_id",
-                format!("候选索引中 ID \"{}\" 不唯一，请使用 UID：{}", key, keys.join(", ")),
+                format!(
+                    "候选索引中 ID \"{}\" 不唯一，请使用 UID：{}",
+                    key,
+                    keys.join(", ")
+                ),
             ));
         }
-        Err(CoreError::not_found(format!("未找到 ID 为 \"{}\" 的 Skill", key)))
+        Err(CoreError::not_found(format!(
+            "未找到 ID 为 \"{}\" 的 Skill",
+            key
+        )))
     }
 
-    fn repo_info_for(&self, repo_id: &str, pub_map: &HashMap<String, RepoInfo>, published: bool) -> RepoInfo {
+    fn repo_info_for(
+        &self,
+        repo_id: &str,
+        pub_map: &HashMap<String, RepoInfo>,
+        published: bool,
+    ) -> RepoInfo {
         if published {
             if let Some(info) = pub_map.get(repo_id) {
                 return info.clone();
@@ -894,7 +1019,10 @@ impl Engine {
                 Ok(bytes) => {
                     content_opt = Some(String::from_utf8_lossy(&bytes).to_string());
                     content_source = match cfg.storage.backend.as_str() {
-                        "minio" => format!("MinIO bucket={} · {}", cfg.storage.minio.bucket, skill.storage_entry),
+                        "minio" => format!(
+                            "MinIO bucket={} · {}",
+                            cfg.storage.minio.bucket, skill.storage_entry
+                        ),
                         _ => format!("Local 对象存储 · {}", skill.storage_entry),
                     };
                 }
@@ -909,7 +1037,10 @@ impl Engine {
                     Ok(s) => {
                         content_opt = Some(s);
                         content_source = if storage_err.is_some() {
-                            format!("本地仓库缓存（对象存储读取回退：{}）", storage_err.clone().unwrap_or_default())
+                            format!(
+                                "本地仓库缓存（对象存储读取回退：{}）",
+                                storage_err.clone().unwrap_or_default()
+                            )
                         } else {
                             "本地仓库缓存（尚未发布到对象存储）".to_string()
                         };
@@ -953,7 +1084,11 @@ impl Engine {
             }
             _ => {
                 let st = self.inner.store.read()?;
-                let ver: Value = if skill.version.is_empty() { Value::Null } else { Value::String(skill.version.clone()) };
+                let ver: Value = if skill.version.is_empty() {
+                    Value::Null
+                } else {
+                    Value::String(skill.version.clone())
+                };
                 let obj = json!({
                     "skill_id": skill.id,
                     "uid": skill.uid,
@@ -1034,12 +1169,18 @@ impl Engine {
         let mut field_errs: Vec<FieldError> = Vec::new();
         if key == "storage.backend" || key == "storage" {
             if cfg.storage.backend != "minio" && cfg.storage.backend != "local" {
-                field_errs.push(FieldError { field: "storage.backend".into(), message: "只能取 minio 或 local".into() });
+                field_errs.push(FieldError {
+                    field: "storage.backend".into(),
+                    message: "只能取 minio 或 local".into(),
+                });
             }
         }
         if key == "metadata.backend" || key == "metadata" {
             if cfg.metadata.backend != "meilisearch" && cfg.metadata.backend != "localjson" {
-                field_errs.push(FieldError { field: "metadata.backend".into(), message: "只能取 meilisearch 或 localjson".into() });
+                field_errs.push(FieldError {
+                    field: "metadata.backend".into(),
+                    message: "只能取 meilisearch 或 localjson".into(),
+                });
             }
         }
         if !field_errs.is_empty() {
@@ -1063,12 +1204,17 @@ impl Engine {
             let t = std::time::Instant::now();
             let home = self.inner.paths.home.clone();
             let probe = home.join(format!(".doctor-probe-{}.tmp", Uuid::new_v4().simple()));
-            let ok = std::fs::write(&probe, b"ok").is_ok() && std::fs::read(&probe).map(|b| b == b"ok").unwrap_or(false);
+            let ok = std::fs::write(&probe, b"ok").is_ok()
+                && std::fs::read(&probe).map(|b| b == b"ok").unwrap_or(false);
             let _ = std::fs::remove_file(&probe);
             out.push(DoctorCheck {
                 name: "SkillDeck Home".to_string(),
                 ok,
-                detail: if ok { format!("可读写 · {}", home.display()) } else { format!("不可写 · {}", home.display()) },
+                detail: if ok {
+                    format!("可读写 · {}", home.display())
+                } else {
+                    format!("不可写 · {}", home.display())
+                },
                 latency_ms: t.elapsed().as_millis(),
             });
         }
@@ -1132,16 +1278,27 @@ impl Engine {
                 let ok_dir = std::fs::create_dir_all(&dir).is_ok();
                 let meta_file = dir.join("skills.meta.json");
                 let meta_note = if meta_file.exists() {
-                    match std::fs::read_to_string(&meta_file).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
-                        Some(v) => format!("文件可读 · 已发布条目 {}", v.get("count").and_then(|n| n.as_u64()).unwrap_or(0)),
+                    match std::fs::read_to_string(&meta_file)
+                        .ok()
+                        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                    {
+                        Some(v) => format!(
+                            "文件可读 · 已发布条目 {}",
+                            v.get("count").and_then(|n| n.as_u64()).unwrap_or(0)
+                        ),
                         None => "skills.meta.json 存在但 JSON 解析失败".to_string(),
                     }
                 } else {
-                    format!("目录可写 · 尚未生成 skills.meta.json（首次发布后生成）· {}", dir.display())
+                    format!(
+                        "目录可写 · 尚未生成 skills.meta.json（首次发布后生成）· {}",
+                        dir.display()
+                    )
                 };
                 out.push(DoctorCheck {
                     name: "Metadata (Local JSON)".to_string(),
-                    ok: ok_dir && (!meta_file.exists() || !meta_note.starts_with("skills.meta.json 存在但")),
+                    ok: ok_dir
+                        && (!meta_file.exists()
+                            || !meta_note.starts_with("skills.meta.json 存在但")),
                     detail: meta_note,
                     latency_ms: t.elapsed().as_millis(),
                 });
@@ -1174,7 +1331,9 @@ async fn test_storage_minio(cfg: &MinioConfig, http: &reqwest::Client) -> TestRe
     let sc = StorageConfig {
         backend: "minio".to_string(),
         minio: cfg.clone(),
-        local: LocalStorageConfig { path: String::new() },
+        local: LocalStorageConfig {
+            path: String::new(),
+        },
     };
     test_storage(&sc, http).await
 }

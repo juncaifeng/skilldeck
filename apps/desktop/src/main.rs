@@ -13,9 +13,7 @@ use uuid::Uuid;
 
 use skilldeck_core::model::AddRepoRequest;
 use skilldeck_core::{Engine, EngineOptions};
-use skilldeck_server::{
-    bind_listener, serve_on_listener, NativeHooks, ServeOptions,
-};
+use skilldeck_server::{bind_listener, serve_on_listener, NativeHooks, ServeOptions};
 
 struct ShutdownSender(std::sync::Mutex<Option<watch::Sender<bool>>>);
 
@@ -102,13 +100,14 @@ fn main() {
         ))
         .map_err(|e| format!("构造窗口 URL 失败：{}", e))?;
 
-        let window = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::External(url))
-            .title("SkillDeck")
-            .inner_size(1360.0, 880.0)
-            .min_inner_size(960.0, 640.0)
-            .decorations(false)
-            .resizable(true)
-            .build()?;
+        let window =
+            tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::External(url))
+                .title("SkillDeck")
+                .inner_size(1360.0, 880.0)
+                .min_inner_size(960.0, 640.0)
+                .decorations(false)
+                .resizable(true)
+                .build()?;
         let _ = window.center();
 
         engine.spawn_startup_autosync();
@@ -207,15 +206,17 @@ fn build_native_hooks(app: tauri::AppHandle, shutdown_tx: watch::Sender<bool>) -
 
     #[cfg(windows)]
     let pick_folder = {
-        Some(Arc::new(move |initial: Option<String>| -> std::result::Result<Option<String>, String> {
-            let mut dlg = rfd::FileDialog::new().set_title("选择 SkillDeck 目录");
-            if let Some(p) = initial.filter(|s| !s.trim().is_empty()) {
-                if Path::new(&p).exists() {
-                    dlg = dlg.set_directory(p);
+        Some(Arc::new(
+            move |initial: Option<String>| -> std::result::Result<Option<String>, String> {
+                let mut dlg = rfd::FileDialog::new().set_title("选择 SkillDeck 目录");
+                if let Some(p) = initial.filter(|s| !s.trim().is_empty()) {
+                    if Path::new(&p).exists() {
+                        dlg = dlg.set_directory(p);
+                    }
                 }
-            }
-            Ok(dlg.pick_folder().map(|p| p.to_string_lossy().to_string()))
-        }) as skilldeck_server::NativeFolderFn)
+                Ok(dlg.pick_folder().map(|p| p.to_string_lossy().to_string()))
+            },
+        ) as skilldeck_server::NativeFolderFn)
     };
     #[cfg(not(windows))]
     let pick_folder: Option<skilldeck_server::NativeFolderFn> = None;
@@ -239,7 +240,9 @@ fn build_native_hooks(app: tauri::AppHandle, shutdown_tx: watch::Sender<bool>) -
                 std::process::Command::new("xdg-open").arg(raw).spawn()
             }
         };
-        spawn_res.map(|_| ()).map_err(|e| format!("打开系统文件管理器失败：{}", e))
+        spawn_res
+            .map(|_| ())
+            .map_err(|e| format!("打开系统文件管理器失败：{}", e))
     });
 
     NativeHooks {
@@ -251,19 +254,30 @@ fn build_native_hooks(app: tauri::AppHandle, shutdown_tx: watch::Sender<bool>) -
 
 fn run_smoke_cli(args: &[String]) -> i32 {
     let get_val = |flag: &str| -> Option<String> {
-        args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned()
+        args.iter()
+            .position(|a| a == flag)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
     };
     let out_path = get_val("--smoke-out")
         .map(PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir().join("skilldeck-gui-smoke.json"));
     let home = get_val("--smoke-home")
         .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::temp_dir().join(format!("skilldeck-smoke-home-{}", Uuid::new_v4().simple())));
+        .unwrap_or_else(|| {
+            std::env::temp_dir().join(format!("skilldeck-smoke-home-{}", Uuid::new_v4().simple()))
+        });
 
-    let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+    let rt = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
         Ok(r) => r,
         Err(e) => {
-            let _ = write_smoke_json(&out_path, &json!({"ok": false, "error": format!("runtime init failed: {}", e)}));
+            let _ = write_smoke_json(
+                &out_path,
+                &json!({"ok": false, "error": format!("runtime init failed: {}", e)}),
+            );
             return 1;
         }
     };
@@ -271,10 +285,30 @@ fn run_smoke_cli(args: &[String]) -> i32 {
     match result {
         Ok(mut v) => {
             if let Some(m) = v.as_object_mut() {
-                m.insert("version".into(), Value::String(env!("CARGO_PKG_VERSION").to_string()));
-                m.insert("commit".into(), Value::String(option_env!("SKILLDECK_GIT_COMMIT").unwrap_or("unknown").to_string()));
-                m.insert("builtAt".into(), Value::String(option_env!("SKILLDECK_BUILD_DATE").unwrap_or("unknown").to_string()));
-                m.insert("home".into(), Value::String(home.to_string_lossy().to_string()));
+                m.insert(
+                    "version".into(),
+                    Value::String(env!("CARGO_PKG_VERSION").to_string()),
+                );
+                m.insert(
+                    "commit".into(),
+                    Value::String(
+                        option_env!("SKILLDECK_GIT_COMMIT")
+                            .unwrap_or("unknown")
+                            .to_string(),
+                    ),
+                );
+                m.insert(
+                    "builtAt".into(),
+                    Value::String(
+                        option_env!("SKILLDECK_BUILD_DATE")
+                            .unwrap_or("unknown")
+                            .to_string(),
+                    ),
+                );
+                m.insert(
+                    "home".into(),
+                    Value::String(home.to_string_lossy().to_string()),
+                );
             }
             if let Err(e) = write_smoke_json(&out_path, &v) {
                 eprintln!("failed to write smoke out: {}", e);
@@ -302,7 +336,10 @@ fn write_smoke_json(path: &Path, v: &Value) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(path, serde_json::to_string_pretty(v).unwrap_or_else(|_| "{}".into()))
+    std::fs::write(
+        path,
+        serde_json::to_string_pretty(v).unwrap_or_else(|_| "{}".into()),
+    )
 }
 
 async fn smoke_git(args: &[&str], cwd: &Path) -> std::result::Result<(), String> {
@@ -317,7 +354,11 @@ async fn smoke_git(args: &[&str], cwd: &Path) -> std::result::Result<(), String>
     if out.status.success() {
         Ok(())
     } else {
-        Err(format!("git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr)))
+        Err(format!(
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        ))
     }
 }
 
@@ -370,7 +411,10 @@ async fn smoke_async(home: PathBuf) -> std::result::Result<Value, String> {
         .map_err(|e| e.message)?;
     let snap = engine.snapshot().map_err(|e| e.message)?;
     let repo_id = snap.repos[0].id.clone();
-    engine.sync_repo_now(&repo_id).await.map_err(|e| e.message)?;
+    engine
+        .sync_repo_now(&repo_id)
+        .await
+        .map_err(|e| e.message)?;
 
     let token = format!("smoke-{}", Uuid::new_v4().simple());
     let (listener, addr) = bind_listener("127.0.0.1:0").await.map_err(|e| e.message)?;
@@ -403,8 +447,14 @@ async fn smoke_async(home: PathBuf) -> std::result::Result<Value, String> {
         return Err(format!("health status {}", health.status()));
     }
 
-    let html = http.get(format!("{}/", base)).send().await.map_err(|e| e.to_string())?
-        .text().await.map_err(|e| e.to_string())?;
+    let html = http
+        .get(format!("{}/", base))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .text()
+        .await
+        .map_err(|e| e.to_string())?;
     if !html.contains("SkillDeck") {
         return Err("embedded index.html does not contain SkillDeck brand".to_string());
     }
@@ -442,10 +492,19 @@ async fn smoke_async(home: PathBuf) -> std::result::Result<Value, String> {
         tokio::time::sleep(Duration::from_millis(150)).await;
     };
 
-    let published_count = final_state["published"]["skills"].as_array().map(|a| a.len()).unwrap_or(0);
-    let last_error = final_state["publishJob"]["lastError"].as_str().unwrap_or("").to_string();
+    let published_count = final_state["published"]["skills"]
+        .as_array()
+        .map(|a| a.len())
+        .unwrap_or(0);
+    let last_error = final_state["publishJob"]["lastError"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
     if published_count < 2 || !last_error.is_empty() {
-        return Err(format!("publish did not yield expected skills: count={} err={}", published_count, last_error));
+        return Err(format!(
+            "publish did not yield expected skills: count={} err={}",
+            published_count, last_error
+        ));
     }
 
     let search = http

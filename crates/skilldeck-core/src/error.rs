@@ -35,7 +35,11 @@ impl CoreError {
         let msg = if errors.is_empty() {
             "配置校验未通过".to_string()
         } else {
-            format!("配置校验未通过：{} 等 {} 项", errors[0].message, errors.len())
+            format!(
+                "配置校验未通过：{} 等 {} 项",
+                errors[0].message,
+                errors.len()
+            )
         };
         let mut e = Self::new(400, "field_validation_error", msg);
         e.field_errors = errors;
@@ -117,12 +121,20 @@ impl From<serde_yaml::Error> for CoreError {
 }
 impl From<toml::de::Error> for CoreError {
     fn from(e: toml::de::Error) -> Self {
-        Self::new(500, "toml_parse_error", format!("配置文件 TOML 解析失败：{}", e))
+        Self::new(
+            500,
+            "toml_parse_error",
+            format!("配置文件 TOML 解析失败：{}", e),
+        )
     }
 }
 impl From<toml::ser::Error> for CoreError {
     fn from(e: toml::ser::Error) -> Self {
-        Self::new(500, "toml_serialize_error", format!("配置文件 TOML 序列化失败：{}", e))
+        Self::new(
+            500,
+            "toml_serialize_error",
+            format!("配置文件 TOML 序列化失败：{}", e),
+        )
     }
 }
 impl From<reqwest::Error> for CoreError {

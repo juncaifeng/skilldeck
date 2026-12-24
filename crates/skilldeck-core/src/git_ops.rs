@@ -20,7 +20,9 @@ pub struct RepoSyncOutcome {
 }
 
 pub async fn run_git(args: &[String], cwd: Option<&Path>, timeout_secs: u64) -> Result<String> {
-    run_git_full(args, cwd, timeout_secs, false).await.map(|o| o.stdout)
+    run_git_full(args, cwd, timeout_secs, false)
+        .await
+        .map(|o| o.stdout)
 }
 
 struct GitOutput {
@@ -38,7 +40,14 @@ async fn run_git_full(
     let mut cmd = Command::new("git");
     cmd.args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_ASKPASS", if cfg!(windows) { "cmd /c echo" } else { "/bin/echo" })
+        .env(
+            "GIT_ASKPASS",
+            if cfg!(windows) {
+                "cmd /c echo"
+            } else {
+                "/bin/echo"
+            },
+        )
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -49,9 +58,12 @@ async fn run_git_full(
 
     let label = args.first().cloned().unwrap_or_default();
     let fut = async {
-        let child = cmd
-            .spawn()
-            .map_err(|e| CoreError::git(format!("无法启动 git（请确认已安装 Git 并加入 PATH）：{}", e)))?;
+        let child = cmd.spawn().map_err(|e| {
+            CoreError::git(format!(
+                "无法启动 git（请确认已安装 Git 并加入 PATH）：{}",
+                e
+            ))
+        })?;
         child
             .wait_with_output()
             .await
@@ -60,13 +72,32 @@ async fn run_git_full(
 
     let output = tokio::time::timeout(Duration::from_secs(timeout_secs), fut)
         .await
-        .map_err(|_| CoreError::git(format!("git {} 执行超时（{} 秒），已终止进程", label, timeout_secs)))??;
+        .map_err(|_| {
+            CoreError::git(format!(
+                "git {} 执行超时（{} 秒），已终止进程",
+                label, timeout_secs
+            ))
+        })??;
 
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).to_string();
     if !allow_nonzero && !output.status.success() {
-        let combined = format!("{}{}", stderr, if stderr.is_empty() || stdout.is_empty() { "" } else { "\n" }).trim().to_string();
-        let mut text = if stderr.trim().is_empty() { stdout.clone() } else { combined };
+        let combined = format!(
+            "{}{}",
+            stderr,
+            if stderr.is_empty() || stdout.is_empty() {
+                ""
+            } else {
+                "\n"
+            }
+        )
+        .trim()
+        .to_string();
+        let mut text = if stderr.trim().is_empty() {
+            stdout.clone()
+        } else {
+            combined
+        };
         if text.len() > 2400 {
             let start = text.len() - 2400;
             let mut s = start;
@@ -79,7 +110,11 @@ async fn run_git_full(
         return Err(CoreError::git(format!(
             "git {} 失败（退出码 {}）：{}",
             label,
-            output.status.code().map(|c| c.to_string()).unwrap_or_else(|| "signal".into()),
+            output
+                .status
+                .code()
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| "signal".into()),
             clean
         )));
     }
@@ -108,13 +143,20 @@ pub async fn sync_git_repo(paths: &Paths, repo: &Repo) -> Result<RepoSyncOutcome
         return Err(CoreError::validation(msg));
     }
     let check_ref = run_git(
-        &["check-ref-format".into(), "--branch".into(), repo.branch.clone()],
+        &[
+            "check-ref-format".into(),
+            "--branch".into(),
+            repo.branch.clone(),
+        ],
         None,
         10,
     )
     .await;
     if let Err(e) = check_ref {
-        return Err(CoreError::validation(format!("分支名未通过 git check-ref-format 校验：{}", e.message)));
+        return Err(CoreError::validation(format!(
+            "分支名未通过 git check-ref-format 校验：{}",
+            e.message
+        )));
     }
 
     let cache_dir = paths.repo_cache_dir(&repo.id);
@@ -127,26 +169,56 @@ pub async fn sync_git_repo(paths: &Paths, repo: &Repo) -> Result<RepoSyncOutcome
     if git_dir.exists() {
         // Make sure origin matches current configuration
         run_git(
-            &["-C".into(), cache_dir.to_string_lossy().into(), "remote".into(), "set-url".into(), "origin".into(), url_arg.clone()],
+            &[
+                "-C".into(),
+                cache_dir.to_string_lossy().into(),
+                "remote".into(),
+                "set-url".into(),
+                "origin".into(),
+                url_arg.clone(),
+            ],
             None,
             20,
         )
         .await?;
         let cd = cache_dir.to_string_lossy().to_string();
         run_git(
-            &["-C".into(), cd.clone(), "fetch".into(), "--depth".into(), "1".into(), "--prune".into(), "origin".into(), repo.branch.clone()],
+            &[
+                "-C".into(),
+                cd.clone(),
+                "fetch".into(),
+                "--depth".into(),
+                "1".into(),
+                "--prune".into(),
+                "origin".into(),
+                repo.branch.clone(),
+            ],
             None,
             240,
         )
         .await?;
         run_git(
-            &["-C".into(), cd.clone(), "checkout".into(), "-f".into(), "-B".into(), repo.branch.clone(), "FETCH_HEAD".into()],
+            &[
+                "-C".into(),
+                cd.clone(),
+                "checkout".into(),
+                "-f".into(),
+                "-B".into(),
+                repo.branch.clone(),
+                "FETCH_HEAD".into(),
+            ],
             None,
             120,
         )
         .await?;
         run_git(
-            &["-C".into(), cd.clone(), "reset".into(), "--hard".into(), "FETCH_HEAD".into()],
+            &[
+                "-C".into(),
+                cd.clone(),
+                "reset".into(),
+                "--hard".into(),
+                "FETCH_HEAD".into(),
+            ],
             None,
             120,
         )
@@ -155,7 +227,11 @@ pub async fn sync_git_repo(paths: &Paths, repo: &Repo) -> Result<RepoSyncOutcome
     } else {
         if cache_dir.exists() {
             std::fs::remove_dir_all(&cache_dir).map_err(|e| {
-                CoreError::git(format!("清理不完整缓存目录 {} 失败：{}", cache_dir.display(), e))
+                CoreError::git(format!(
+                    "清理不完整缓存目录 {} 失败：{}",
+                    cache_dir.display(),
+                    e
+                ))
             })?;
         }
         run_git(
@@ -185,7 +261,13 @@ pub async fn sync_git_repo(paths: &Paths, repo: &Repo) -> Result<RepoSyncOutcome
     .trim()
     .to_string();
     let commit_date = run_git(
-        &["-C".into(), cd, "log".into(), "-1".into(), "--format=%cs".into()],
+        &[
+            "-C".into(),
+            cd,
+            "log".into(),
+            "-1".into(),
+            "--format=%cs".into(),
+        ],
         None,
         20,
     )
@@ -228,9 +310,8 @@ pub fn scan_repo_skills(cache_dir: &Path, repo_id: &str, commit_date: &str) -> R
         if meta.len() > 8 * 1024 * 1024 {
             continue;
         }
-        let raw = std::fs::read_to_string(path).map_err(|e| {
-            CoreError::git(format!("读取 {} 失败：{}", path.display(), e))
-        })?;
+        let raw = std::fs::read_to_string(path)
+            .map_err(|e| CoreError::git(format!("读取 {} 失败：{}", path.display(), e)))?;
         let rel_path = rel_slash_path(cache_dir, path);
         let skill_dir = path.parent().unwrap_or(cache_dir);
         let skill = parse_skill_md(&raw, repo_id, &rel_path, skill_dir, commit_date);
@@ -254,7 +335,11 @@ fn rel_slash_path(base: &Path, target: &Path) -> String {
 
 pub fn frontmatter_parts(raw: &str) -> (String, String) {
     let normalized = raw.replace("\r\n", "\n");
-    if !normalized.starts_with("---\n") && normalized.trim_start_matches('\u{feff}').starts_with("---\n") {
+    if !normalized.starts_with("---\n")
+        && normalized
+            .trim_start_matches('\u{feff}')
+            .starts_with("---\n")
+    {
         // Handle UTF-8 BOM
         let trimmed = normalized.trim_start_matches('\u{feff}');
         return split_frontmatter(trimmed);
@@ -279,14 +364,21 @@ fn split_frontmatter(text: &str) -> (String, String) {
 }
 
 fn map_get<'a>(v: &'a YamlValue, key: &str) -> Option<&'a YamlValue> {
-    v.as_mapping()?.iter().find(|(k, _)| k.as_str() == Some(key)).map(|(_, val)| val)
+    v.as_mapping()?
+        .iter()
+        .find(|(k, _)| k.as_str() == Some(key))
+        .map(|(_, val)| val)
 }
 
 fn yaml_str(v: Option<&YamlValue>) -> Option<String> {
     match v {
         Some(YamlValue::String(s)) => {
             let t = s.trim();
-            if t.is_empty() { None } else { Some(t.to_string()) }
+            if t.is_empty() {
+                None
+            } else {
+                Some(t.to_string())
+            }
         }
         Some(YamlValue::Number(n)) => Some(n.to_string()),
         Some(YamlValue::Bool(b)) => Some(b.to_string()),
@@ -296,10 +388,7 @@ fn yaml_str(v: Option<&YamlValue>) -> Option<String> {
 
 fn yaml_tags(v: Option<&YamlValue>) -> Vec<String> {
     match v {
-        Some(YamlValue::Sequence(seq)) => seq
-            .iter()
-            .filter_map(|x| yaml_str(Some(x)))
-            .collect(),
+        Some(YamlValue::Sequence(seq)) => seq.iter().filter_map(|x| yaml_str(Some(x))).collect(),
         Some(YamlValue::String(s)) => s
             .split(',')
             .map(|x| x.trim().to_string())
@@ -311,10 +400,24 @@ fn yaml_tags(v: Option<&YamlValue>) -> Vec<String> {
 
 fn prettify_title(slug: &str) -> String {
     let known = [
-        ("pdf", "PDF"), ("docx", "Word"), ("xlsx", "Excel"), ("sql", "SQL"),
-        ("git", "Git"), ("api", "API"), ("llm", "LLM"), ("ui", "UI"), ("ux", "UX"),
-        ("cli", "CLI"), ("http", "HTTP"), ("json", "JSON"), ("yaml", "YAML"),
-        ("docker", "Docker"), ("tauri", "Tauri"), ("mcp", "MCP"), ("ci", "CI"), ("cd", "CD"),
+        ("pdf", "PDF"),
+        ("docx", "Word"),
+        ("xlsx", "Excel"),
+        ("sql", "SQL"),
+        ("git", "Git"),
+        ("api", "API"),
+        ("llm", "LLM"),
+        ("ui", "UI"),
+        ("ux", "UX"),
+        ("cli", "CLI"),
+        ("http", "HTTP"),
+        ("json", "JSON"),
+        ("yaml", "YAML"),
+        ("docker", "Docker"),
+        ("tauri", "Tauri"),
+        ("mcp", "MCP"),
+        ("ci", "CI"),
+        ("cd", "CD"),
     ];
     let words: Vec<String> = slug
         .split(['-', '_'])
@@ -334,7 +437,11 @@ fn prettify_title(slug: &str) -> String {
             }
         })
         .collect();
-    if words.is_empty() { slug.to_string() } else { words.join(" ") }
+    if words.is_empty() {
+        slug.to_string()
+    } else {
+        words.join(" ")
+    }
 }
 
 fn infer_group(raw_group: Option<String>, tags: &[String], path: &str, desc: &str) -> String {
@@ -356,11 +463,65 @@ fn infer_group(raw_group: Option<String>, tags: &[String], path: &str, desc: &st
     }
     let hay = format!("{} {} {}", tags.join(" "), path, desc).to_lowercase();
     let rules: &[(&str, &[&str])] = &[
-        ("文档", &["pdf", "docx", "word", "markdown", "翻译", "文档", "纪要", "diagram", "mermaid", "翻译"]),
-        ("数据", &["sql", "excel", "xlsx", "csv", "数据库", "数据", "搜索", "meilisearch", "index"]),
-        ("运维", &["docker", "k8s", "kubernetes", "minio", "s3", "运维", "deploy", "监控", "日志", "compose", "alert"]),
-        ("开发", &["git", "code", "rust", "python", "typescript", "api", "review", "test", "代码", "开发", "编程"]),
-        ("效率", &["slack", "摘要", "summary", "brand", "品牌", "meeting", "会议", "workflow", "效率"]),
+        (
+            "文档",
+            &[
+                "pdf", "docx", "word", "markdown", "翻译", "文档", "纪要", "diagram", "mermaid",
+                "翻译",
+            ],
+        ),
+        (
+            "数据",
+            &[
+                "sql",
+                "excel",
+                "xlsx",
+                "csv",
+                "数据库",
+                "数据",
+                "搜索",
+                "meilisearch",
+                "index",
+            ],
+        ),
+        (
+            "运维",
+            &[
+                "docker",
+                "k8s",
+                "kubernetes",
+                "minio",
+                "s3",
+                "运维",
+                "deploy",
+                "监控",
+                "日志",
+                "compose",
+                "alert",
+            ],
+        ),
+        (
+            "开发",
+            &[
+                "git",
+                "code",
+                "rust",
+                "python",
+                "typescript",
+                "api",
+                "review",
+                "test",
+                "代码",
+                "开发",
+                "编程",
+            ],
+        ),
+        (
+            "效率",
+            &[
+                "slack", "摘要", "summary", "brand", "品牌", "meeting", "会议", "workflow", "效率",
+            ],
+        ),
     ];
     for (group, kws) in rules {
         if kws.iter().any(|k| hay.contains(k)) {
@@ -370,7 +531,13 @@ fn infer_group(raw_group: Option<String>, tags: &[String], path: &str, desc: &st
     "其他".to_string()
 }
 
-pub fn parse_skill_md(raw: &str, repo_id: &str, rel_path: &str, skill_dir: &Path, commit_date: &str) -> Skill {
+pub fn parse_skill_md(
+    raw: &str,
+    repo_id: &str,
+    rel_path: &str,
+    skill_dir: &Path,
+    commit_date: &str,
+) -> Skill {
     let (fm_text, _body) = frontmatter_parts(raw);
     let fm: YamlValue = if fm_text.trim().is_empty() {
         YamlValue::Mapping(Default::default())
@@ -393,7 +560,9 @@ pub fn parse_skill_md(raw: &str, repo_id: &str, rel_path: &str, skill_dir: &Path
     let title = yaml_str(get("title"))
         .or_else(|| yaml_str(get("displayName")))
         .or_else(|| yaml_str(meta.and_then(|m| map_get(m, "title"))))
-        .or_else(|| yaml_str(get("name")).filter(|n| n.contains(' ') || n.chars().any(|c| !c.is_ascii())))
+        .or_else(|| {
+            yaml_str(get("name")).filter(|n| n.contains(' ') || n.chars().any(|c| !c.is_ascii()))
+        })
         .unwrap_or_else(|| prettify_title(&id));
 
     let desc = yaml_str(get("description")).unwrap_or_default();

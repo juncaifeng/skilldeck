@@ -5,7 +5,11 @@ use skilldeck_core::{Engine, EngineOptions};
 use skilldeck_server::{serve_tcp, NativeHooks, ServeOptions};
 
 #[derive(Parser, Debug)]
-#[command(name = "skilldeck-server", version, about = "SkillDeck HTTP server with built-in admin & consumer UI")]
+#[command(
+    name = "skilldeck-server",
+    version,
+    about = "SkillDeck HTTP server with built-in admin & consumer UI"
+)]
 struct Args {
     /// Bind host (Docker default 0.0.0.0)
     #[arg(long, default_value = "0.0.0.0")]

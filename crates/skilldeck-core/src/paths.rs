@@ -68,7 +68,11 @@ impl Paths {
 
 pub fn default_home() -> Result<PathBuf> {
     let base = dirs::home_dir().ok_or_else(|| {
-        CoreError::new(500, "no_home_dir", "无法确定当前用户主目录，请设置 SKILLDECK_HOME")
+        CoreError::new(
+            500,
+            "no_home_dir",
+            "无法确定当前用户主目录，请设置 SKILLDECK_HOME",
+        )
     })?;
     Ok(base.join(".skilldeck"))
 }

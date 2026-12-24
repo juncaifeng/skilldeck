@@ -13,7 +13,13 @@ fn enc_segment(s: &str) -> String {
 pub fn meili_index_uid(base: &str, suffix: &str) -> String {
     let clean: String = base
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     let mut uid = format!("{}_{}", clean.trim_matches('_'), suffix);
     if uid.len() > 240 {
@@ -47,16 +53,25 @@ impl MeiliClient {
         body: Option<Value>,
     ) -> Result<(StatusCode, Value), String> {
         let url = format!("{}{}", self.host, path_and_query);
-        let mut req = self.client.request(method, &url).timeout(Duration::from_secs(60));
+        let mut req = self
+            .client
+            .request(method, &url)
+            .timeout(Duration::from_secs(60));
         if !self.api_key.trim().is_empty() {
             req = req.bearer_auth(self.api_key.trim());
         }
         if let Some(b) = body {
             req = req.json(&b);
         }
-        let resp = req.send().await.map_err(|e| format!("连接 {} 失败：{}", url, e))?;
+        let resp = req
+            .send()
+            .await
+            .map_err(|e| format!("连接 {} 失败：{}", url, e))?;
         let status = resp.status();
-        let text = resp.text().await.map_err(|e| format!("读取 {} 响应失败：{}", url, e))?;
+        let text = resp
+            .text()
+            .await
+            .map_err(|e| format!("读取 {} 响应失败：{}", url, e))?;
         let val = if text.trim().is_empty() {
             Value::Null
         } else {
@@ -71,15 +86,32 @@ impl MeiliClient {
             if code.is_empty() {
                 format!("{}失败（HTTP {}）：{}", action, status.as_u16(), msg)
             } else {
-                format!("{}失败（HTTP {} · {}）：{}", action, status.as_u16(), code, msg)
+                format!(
+                    "{}失败（HTTP {} · {}）：{}",
+                    action,
+                    status.as_u16(),
+                    code,
+                    msg
+                )
             }
         } else {
             let s = body.to_string();
-            format!("{}失败（HTTP {}）：{}", action, status.as_u16(), s.chars().take(300).collect::<String>())
+            format!(
+                "{}失败（HTTP {}）：{}",
+                action,
+                status.as_u16(),
+                s.chars().take(300).collect::<String>()
+            )
         }
     }
 
-    async fn send_checked(&self, method: Method, path: &str, body: Option<Value>, action: &str) -> Result<Value, String> {
+    async fn send_checked(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+        action: &str,
+    ) -> Result<Value, String> {
         let (status, val) = self.raw(method, path, body).await?;
         if status.is_success() {
             Ok(val)
@@ -89,7 +121,9 @@ impl MeiliClient {
     }
 
     pub async fn health(&self) -> Result<String, String> {
-        let val = self.send_checked(Method::GET, "/health", None, "请求 /health").await?;
+        let val = self
+            .send_checked(Method::GET, "/health", None, "请求 /health")
+            .await?;
         match val.get("status").and_then(|s| s.as_str()) {
             Some(s) if s == "available" => Ok(s.to_string()),
             Some(other) => Err(format!("Meilisearch /health 返回状态 {}", other)),
@@ -100,7 +134,9 @@ impl MeiliClient {
     pub async fn version(&self) -> Option<String> {
         let (status, val) = self.raw(Method::GET, "/version", None).await.ok()?;
         if status.is_success() {
-            val.get("pkgVersion").and_then(|v| v.as_str()).map(|s| s.to_string())
+            val.get("pkgVersion")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
         } else {
             None
         }
@@ -113,7 +149,11 @@ impl MeiliClient {
             return Ok(None);
         }
         if !status.is_success() {
-            return Err(Self::err_msg(&format!("查询索引 {} 状态", index), status, &val));
+            return Err(Self::err_msg(
+                &format!("查询索引 {} 状态", index),
+                status,
+                &val,
+            ));
         }
         Ok(Some(val))
     }
@@ -127,7 +167,11 @@ impl MeiliClient {
         if status.is_success() {
             Ok(true)
         } else {
-            Err(Self::err_msg(&format!("检查索引 {} 是否存在", index), status, &val))
+            Err(Self::err_msg(
+                &format!("检查索引 {} 是否存在", index),
+                status,
+                &val,
+            ))
         }
     }
 
@@ -139,12 +183,18 @@ impl MeiliClient {
             let val = self
                 .send_checked(Method::GET, &path, None, &format!("查询任务 #{}", task_uid))
                 .await?;
-            let status = val.get("status").and_then(|s| s.as_str()).unwrap_or("unknown");
+            let status = val
+                .get("status")
+                .and_then(|s| s.as_str())
+                .unwrap_or("unknown");
             match status {
                 "succeeded" => return Ok(val),
                 "failed" => {
                     let err = val.get("error").cloned().unwrap_or(Value::Null);
-                    let msg = err.get("message").and_then(|m| m.as_str()).unwrap_or("未知错误");
+                    let msg = err
+                        .get("message")
+                        .and_then(|m| m.as_str())
+                        .unwrap_or("未知错误");
                     let code = err.get("code").and_then(|c| c.as_str()).unwrap_or("");
                     let typ = val.get("type").and_then(|t| t.as_str()).unwrap_or("");
                     return Err(format!(
@@ -176,9 +226,10 @@ impl MeiliClient {
         timeout_secs: u64,
     ) -> Result<Value, String> {
         let val = self.send_checked(method, path, Some(body), action).await?;
-        let task_uid = val.get("taskUid").and_then(|u| u.as_u64()).ok_or_else(|| {
-            format!("{}响应未返回 taskUid：{}", action, val)
-        })?;
+        let task_uid = val
+            .get("taskUid")
+            .and_then(|u| u.as_u64())
+            .ok_or_else(|| format!("{}响应未返回 taskUid：{}", action, val))?;
         self.wait_task(task_uid, timeout_secs).await
     }
 
@@ -202,7 +253,10 @@ impl MeiliClient {
         Ok(())
     }
 
-    pub fn default_settings(vector_enabled: bool, vector_cfg: &crate::model::VectorConfig) -> Value {
+    pub fn default_settings(
+        vector_enabled: bool,
+        vector_cfg: &crate::model::VectorConfig,
+    ) -> Value {
         let mut s = json!({
             "searchableAttributes": ["skill_id", "title", "desc", "tags", "repoName"],
             "filterableAttributes": ["group", "tags", "repoId"],
@@ -216,7 +270,12 @@ impl MeiliClient {
         s
     }
 
-    pub async fn update_settings(&self, index: &str, settings: Value, timeout_secs: u64) -> Result<(), String> {
+    pub async fn update_settings(
+        &self,
+        index: &str,
+        settings: Value,
+        timeout_secs: u64,
+    ) -> Result<(), String> {
         self.enqueue_and_wait(
             Method::PATCH,
             &format!("/indexes/{}/settings", enc_segment(index)),
@@ -228,7 +287,12 @@ impl MeiliClient {
         Ok(())
     }
 
-    pub async fn add_documents(&self, index: &str, docs: &[Value], primary_key: &str) -> Result<(), String> {
+    pub async fn add_documents(
+        &self,
+        index: &str,
+        docs: &[Value],
+        primary_key: &str,
+    ) -> Result<(), String> {
         for (i, chunk) in docs.chunks(500).enumerate() {
             let payload = Value::Array(chunk.to_vec());
             let path = format!(
@@ -262,7 +326,11 @@ impl MeiliClient {
 
     pub async fn delete_index(&self, index: &str) -> Result<(), String> {
         let (status, val) = self
-            .raw(Method::DELETE, &format!("/indexes/{}", enc_segment(index)), None)
+            .raw(
+                Method::DELETE,
+                &format!("/indexes/{}", enc_segment(index)),
+                None,
+            )
             .await?;
         if status.is_success() {
             if let Some(uid) = val.get("taskUid").and_then(|u| u.as_u64()) {
@@ -300,7 +368,10 @@ pub async fn test_meili(cfg: &MeiliConfig, http: &Client) -> TestResponse {
                 latency_ms: start.elapsed().as_millis() as u64,
                 dimensions: None,
                 expected_dimensions: None,
-                checks: vec![format!("GET {}/health 失败", cfg.host.trim().trim_end_matches('/'))],
+                checks: vec![format!(
+                    "GET {}/health 失败",
+                    cfg.host.trim().trim_end_matches('/')
+                )],
             }
         }
     };
@@ -319,14 +390,18 @@ pub async fn test_meili(cfg: &MeiliConfig, http: &Client) -> TestResponse {
                 expected_dimensions: None,
                 checks: checks.clone(),
             };
-            r.checks.push(format!("GET /indexes/{}/stats 失败", cfg.index));
+            r.checks
+                .push(format!("GET /indexes/{}/stats 失败", cfg.index));
             return r;
         }
     };
     let total_ms = start.elapsed().as_millis() as u64;
     match stats {
         Some(s) => {
-            let count = s.get("numberOfDocuments").and_then(|n| n.as_u64()).unwrap_or(0);
+            let count = s
+                .get("numberOfDocuments")
+                .and_then(|n| n.as_u64())
+                .unwrap_or(0);
             checks.push(format!("索引 {} 存在，共 {} 篇文档", cfg.index, count));
             TestResponse {
                 ok: true,
