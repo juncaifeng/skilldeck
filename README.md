@@ -45,7 +45,7 @@ SkillDeck 是一个 **Rust 内核 + Tauri v2 桌面端 + Docker 自带管理端 
 - **安全与权限**：容器以非 root 用户（`UID:GID = 10001:10001`）运行；使用宿主机 bind mount 时请确保目录归 `10001:10001` 可写（named volume 会自动继承镜像内目录属主）。
 
 ```bash
-# 拉取镜像（私有包需先 docker login ghcr.io 并使用带 read:packages 权限的 PAT）
+# 拉取镜像（包为公开，已实测匿名 manifest HTTP 200，无需 docker login）
 docker pull ghcr.io/juncaifeng/skilldeck:0.1.0
 
 # 零外部依赖即可启动（默认 Local 对象存储 + Local JSON 元数据）
@@ -77,7 +77,7 @@ docker exec skilldeck skills search pdf
 - `docker compose up -d`：单容器独立运行。
 - `docker compose --profile full up -d`：同时拉起兼容 S3/MinIO 协议的对象存储服务（社区 Silo 镜像 `pgsty/silo`；因 MinIO 官方已下架 Docker Hub 社区版镜像，CI 与 compose 均使用可匿名拉取的兼容分叉镜像验证 MinIO S3 协议）和 Meilisearch（development 无鉴权模式，仅用于内网体验）。首次「发布统一目录」会自动创建配置的桶（需凭据具备建桶权限）。
 
-> GHCR 可见性说明：GitHub 新建 container package 默认是 **private**。若希望任何人免登录 `docker pull`，请在 <https://github.com/users/juncaifeng/packages/container/skilldeck/settings> 将 Visibility 改为 Public（或在仓库 Settings → Packages 关联仓库后调整权限）。本机 PAT 若只有 `repo`/`workflow` 而没有 `read:packages`，私有包在本地拉取会返回 401；CI 内已使用 `GITHUB_TOKEN` 回拉镜像完成运行验证。
+> GHCR 可见性说明：已实测 `ghcr.io/juncaifeng/skilldeck` 对匿名请求发放 token 且 `:0.1.0`、`:latest` manifest 返回 **HTTP 200**（公开可匿名拉取，无需 `docker login`）。注意用 `gh` 管理包元数据 API（`gh api /user/packages/container/skilldeck`）仍需 token 具备 `read:packages` scope。Docker 构建与推送全部在 GitHub Actions 内使用 `GITHUB_TOKEN` 完成，CI 内也会回拉镜像跑真实容器冒烟。
 
 ## 核心工作方式：候选与发布的唯一源隔离
 
