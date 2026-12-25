@@ -16,6 +16,11 @@
 - Tauri 模式 `/api/*`（除 `/api/health`）必须保持会话令牌校验与 Origin/CSRF 校验；原生窗口操作继续走 `NativeHooks` 并在主线程执行，禁止在 axum 工作线程直接调用 Win32 窗口消息循环。
 - 所有 PowerShell 脚本（`.ps1`）保持纯 ASCII 字符并遵守 `.gitattributes` 的 CRLF 约定，防止 Windows PowerShell 5.1 编码误读。
 
+### 2.1 异步与桌面启动红线（v0.1.1 闪退事故教训）
+
+- Tauri `setup` 回调在主线程执行，**不在 Tokio task context 中**；禁止在 `setup` 或核心同步方法里调用裸 `tokio::spawn`（会 panic `there is no reactor running` 导致窗口闪退）。桌面后台任务一律用 `tauri::async_runtime::spawn`，核心库内统一走 `spawn_background`（内部 `Handle::try_current()`，无上下文只告警不 panic）。
+- MSI 冒烟除了无窗口 `--smoke` 自检，必须保留“正常默认参数（不禁用 autoSync）拉起真实 GUI 窗口、存活 ≥10 秒、窗口可见、WM_CLOSE 干净退出”检查；任何修复都必须配一条非 Tokio 上下文回归测试。
+
 ## 3. 目录职责
 
 - `crates/skilldeck-core`：纯业务与外部协议，不依赖 Tauri 或 HTTP 框架（除测试用的 axum）。
