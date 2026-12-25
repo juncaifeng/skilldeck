@@ -324,7 +324,10 @@ fn spawn_startup_autosync_outside_tokio_context_does_not_panic() {
         auto_sync_on_start: true,
     })
     .unwrap();
-    assert!(engine.snapshot().unwrap().repos.len() >= 1, "seed repo present");
+    assert!(
+        engine.snapshot().unwrap().repos.len() >= 1,
+        "seed repo present"
+    );
     engine.spawn_startup_autosync();
     // If a task was spawned or skipped due to missing runtime, neither may panic.
 }
