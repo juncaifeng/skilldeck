@@ -46,7 +46,7 @@ SkillDeck 是一个 **Rust 内核 + Tauri v2 桌面端 + Docker 自带管理端 
 
 ```bash
 # 拉取镜像（包为公开，已实测匿名 manifest HTTP 200，无需 docker login）
-docker pull ghcr.io/juncaifeng/skilldeck:0.1.0
+docker pull ghcr.io/juncaifeng/skilldeck:0.1.1
 
 # 零外部依赖即可启动（默认 Local 对象存储 + Local JSON 元数据）
 docker run -d --name skilldeck \
@@ -54,7 +54,7 @@ docker run -d --name skilldeck \
   -e SKILLDECK_HOME=/data \
   -e SKILLDECK_AUTH_TOKEN=change-this-token \
   -v skilldeck-data:/data \
-  ghcr.io/juncaifeng/skilldeck:0.1.0
+  ghcr.io/juncaifeng/skilldeck:0.1.1
 ```
 
 打开页面：

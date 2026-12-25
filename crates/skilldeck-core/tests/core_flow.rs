@@ -311,3 +311,20 @@ async fn engine_sync_publish_and_snapshot_isolation_flow() {
     let doc = engine.doctor().await;
     assert!(doc.iter().all(|c| c.ok), "doctor failed: {:?}", doc);
 }
+
+#[test]
+fn spawn_startup_autosync_outside_tokio_context_does_not_panic() {
+    // Regression test for flash-close crash: Tauri's setup callback runs on main thread without
+    // entering a Tokio task context. Calling spawn_startup_autosync() there must never panic.
+    let tmp = TempDir::new("non-tokio-autosync");
+    let engine = Engine::new(EngineOptions {
+        home: Some(tmp.path().join("home")),
+        mode: "tauri".to_string(),
+        seed_default_repo: true,
+        auto_sync_on_start: true,
+    })
+    .unwrap();
+    assert!(engine.snapshot().unwrap().repos.len() >= 1, "seed repo present");
+    engine.spawn_startup_autosync();
+    // If a task was spawned or skipped due to missing runtime, neither may panic.
+}

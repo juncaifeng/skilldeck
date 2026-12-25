@@ -55,6 +55,36 @@ fn main() {
         std::process::exit(code);
     }
 
+    // Release GUI builds have no console: persist panics to <home>/skilldeck-crash.log for diagnosis.
+    std::panic::set_hook(Box::new(|info| {
+        let home = std::env::var("SKILLDECK_HOME")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                let user_home = std::env::var("USERPROFILE")
+                    .or_else(|_| std::env::var("HOME"))
+                    .unwrap_or_else(|_| ".".to_string());
+                PathBuf::from(user_home).join(".skilldeck")
+            });
+        let _ = std::fs::create_dir_all(&home);
+        let text = format!(
+            "[{}] panic: {}\nbacktrace:\n{}\n\n",
+            chrono_now_string(),
+            info,
+            std::backtrace::Backtrace::force_capture()
+        );
+        use std::io::Write as _;
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(home.join("skilldeck-crash.log"))
+        {
+            let _ = f.write_all(text.as_bytes());
+        }
+        eprintln!("{}", text);
+    }));
+
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -110,7 +140,12 @@ fn main() {
                 .build()?;
         let _ = window.center();
 
-        engine.spawn_startup_autosync();
+        // Must use Tauri's async runtime handle: Tauri's setup callback runs on the main thread
+        // outside a Tokio task context, where bare tokio::spawn would panic.
+        let engine_for_autosync = engine.clone();
+        tauri::async_runtime::spawn(async move {
+            engine_for_autosync.run_startup_autosync().await;
+        });
         app.manage(ShutdownSender(std::sync::Mutex::new(Some(shutdown_tx))));
         Ok(())
     });
@@ -533,4 +568,11 @@ async fn smoke_async(home: PathBuf) -> std::result::Result<Value, String> {
         "catalog_version": final_state["published"]["versionLabel"],
         "catalog_commit": final_state["published"]["commit"],
     }))
+}
+
+fn chrono_now_string() -> String {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| format!("{}s unix", d.as_secs()))
+        .unwrap_or_else(|_| "unknown".to_string())
 }

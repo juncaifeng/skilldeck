@@ -66,7 +66,7 @@ async fn cli_end_to_end_against_local_fixture() {
 
     let (c, vout, _) = run(&["--version"]).await;
     assert_eq!(c, 0);
-    assert!(vout.contains("skills 0.1.0"));
+    assert!(vout.contains(&format!("skills {}", env!("CARGO_PKG_VERSION"))));
 
     let (c, dout, derr) = run(&["--home", &home_str, "doctor"]).await;
     assert_eq!(c, 0, "doctor failed: {dout}\n{derr}");

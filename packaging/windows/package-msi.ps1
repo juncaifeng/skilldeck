@@ -219,6 +219,58 @@ if ($SmokeInstall) {
             throw "MSI smoke: HKCU user PATH does not contain install dir. Current PATH: $hkcuPath"
         }
         Write-Host "MSI smoke HKCU user PATH contains install dir."
+        if (-not ([System.Management.Automation.PSTypeName]'SmokeNative.Win32').Type) {
+            Add-Type -Namespace SmokeNative -Name Win32 -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr h, uint msg, System.IntPtr w, System.IntPtr l); [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);'
+        }
+        $liveHome = Join-Path $distDir "_msi-live-gui-home"
+        if (Test-Path -LiteralPath $liveHome) { Remove-Item -LiteralPath $liveHome -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path $liveHome | Out-Null
+        $liveStdOut = Join-Path $buildDir "live-gui-stdout.log"
+        $liveStdErr = Join-Path $buildDir "live-gui-stderr.log"
+        # Launch through a fresh powershell child so we control its environment without mutating parent env permanently.
+        $savedNoAuto = $env:SKILLDECK_NO_AUTOSYNC
+        $savedNoSeed = $env:SKILLDECK_NO_SEED
+        $savedHome = $env:SKILLDECK_HOME
+        try {
+            Remove-Item Env:SKILLDECK_NO_AUTOSYNC -ErrorAction SilentlyContinue
+            Remove-Item Env:SKILLDECK_NO_SEED -ErrorAction SilentlyContinue
+            $env:SKILLDECK_HOME = $liveHome
+            $liveGui = Start-Process -FilePath $installedGui -WorkingDirectory $smokeDir -RedirectStandardOutput $liveStdOut -RedirectStandardError $liveStdErr -PassThru
+        } finally {
+            if ($null -ne $savedNoAuto) { $env:SKILLDECK_NO_AUTOSYNC = $savedNoAuto }
+            if ($null -ne $savedNoSeed) { $env:SKILLDECK_NO_SEED = $savedNoSeed }
+            if ($null -ne $savedHome) { $env:SKILLDECK_HOME = $savedHome } else { Remove-Item Env:SKILLDECK_HOME -ErrorAction SilentlyContinue }
+        }
+        $deadlineW = (Get-Date).AddSeconds(20)
+        while ((Get-Date) -lt $deadlineW) {
+            $liveGui.Refresh()
+            if ($liveGui.HasExited) { break }
+            if ($liveGui.MainWindowHandle -ne [IntPtr]::Zero -and $liveGui.MainWindowTitle) { break }
+            Start-Sleep -Milliseconds 300
+        }
+        Start-Sleep -Seconds 10
+        $liveGui.Refresh()
+        if ($liveGui.HasExited) {
+            if (Test-Path -LiteralPath $liveStdErr) { Get-Content $liveStdErr -Tail 60 | ForEach-Object { Write-Host $_ } }
+            throw "MSI smoke: GUI window exited prematurely during normal launch (flash-close regression). ExitCode=$($liveGui.ExitCode)"
+        }
+        if ($liveGui.MainWindowHandle -eq [IntPtr]::Zero) {
+            [SmokeNative.Win32]::PostMessage($liveGui.Handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+            throw "MSI smoke: GUI main window handle not created within timeout"
+        }
+        $winVis = [SmokeNative.Win32]::IsWindowVisible($liveGui.MainWindowHandle)
+        Write-Host "MSI smoke live GUI window alive > 10s: title='$($liveGui.MainWindowTitle)', handle=$($liveGui.MainWindowHandle), visible=$winVis"
+        if (-not $winVis) {
+            [SmokeNative.Win32]::PostMessage($liveGui.MainWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+            throw "MSI smoke: GUI window is not visible"
+        }
+        [SmokeNative.Win32]::PostMessage($liveGui.MainWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        if (-not $liveGui.WaitForExit(15000)) {
+            Stop-Process -Id $liveGui.Id -Force -ErrorAction SilentlyContinue
+            throw "MSI smoke: GUI process did not exit cleanly after WM_CLOSE"
+        }
+        Write-Host "MSI smoke live GUI window closed cleanly via WM_CLOSE (exit code $($liveGui.ExitCode))."
+
 
         $guiProcs = Get-Process -Name "skilldeck" -ErrorAction SilentlyContinue
         if ($guiProcs) { throw "MSI smoke: GUI process should not be running after --smoke self-check" }

@@ -112,6 +112,18 @@ impl Engine {
     }
 
     pub fn spawn_startup_autosync(&self) {
+        // Safe from any thread (including non-Tokio threads such as Tauri's setup callback):
+        // spawn_background checks Handle::try_current() and never panics.
+        if !self.inner.auto_sync_on_start {
+            return;
+        }
+        let engine = self.clone();
+        spawn_background(async move {
+            engine.run_startup_autosync().await;
+        });
+    }
+
+    pub async fn run_startup_autosync(&self) {
         if !self.inner.auto_sync_on_start {
             return;
         }
@@ -137,19 +149,13 @@ impl Engine {
             .into_iter()
             .filter(|r| r.enabled && r.auto_sync && r.status != "syncing")
             .collect();
-        if targets.is_empty() {
-            return;
-        }
-        let engine = self.clone();
-        tokio::spawn(async move {
-            for r in targets {
-                // Skip repos that are already marked syncing (e.g. user triggered manually).
-                let marked = engine.mark_repo_syncing(&r.id);
-                if let Ok(Some(repo)) = marked {
-                    let _ = engine.run_sync_job(repo).await;
-                }
+        for r in targets {
+            // Skip repos that are already marked syncing (e.g. user triggered manually).
+            let marked = self.mark_repo_syncing(&r.id);
+            if let Ok(Some(repo)) = marked {
+                let _ = self.run_sync_job(repo).await;
             }
-        });
+        }
     }
 
     pub fn get_config(&self) -> Result<Config> {
@@ -287,7 +293,7 @@ impl Engine {
         if start_background_sync {
             let engine = self.clone();
             let id = repo.id.clone();
-            tokio::spawn(async move {
+            spawn_background(async move {
                 let snapshot = {
                     match engine.inner.store.read() {
                         Ok(st) => st.repos.into_iter().find(|r| r.id == id),
@@ -324,7 +330,7 @@ impl Engine {
             None => Ok(false),
             Some(repo) => {
                 let engine = self.clone();
-                tokio::spawn(async move {
+                spawn_background(async move {
                     let _ = engine.run_sync_job(repo).await;
                 });
                 Ok(true)
@@ -347,7 +353,7 @@ impl Engine {
         let count = repos.len();
         if count > 0 {
             let engine = self.clone();
-            tokio::spawn(async move {
+            spawn_background(async move {
                 for r in repos {
                     let _ = engine.run_sync_job(r).await;
                 }
@@ -554,7 +560,7 @@ impl Engine {
         drop(guard);
 
         let engine = self.clone();
-        tokio::spawn(async move {
+        spawn_background(async move {
             let _lock = engine.inner.publish_lock.clone().lock_owned().await;
             match engine.execute_publish_steps(&cfg).await {
                 Ok(cat) => {
@@ -1336,4 +1342,20 @@ async fn test_storage_minio(cfg: &MinioConfig, http: &reqwest::Client) -> TestRe
         },
     };
     test_storage(&sc, http).await
+}
+
+fn spawn_background<F>(fut: F)
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) => {
+            handle.spawn(fut);
+        }
+        Err(_) => {
+            tracing::warn!(
+                "no Tokio runtime context on current thread; skipped spawning background task"
+            );
+        }
+    }
 }
